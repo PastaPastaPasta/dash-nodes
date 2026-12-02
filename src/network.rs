@@ -40,6 +40,14 @@ impl Network {
         }
     }
 
+    /// Hyphen's API (dashpay/hyphen), the address index quantum.rs asks whether an address ever spent.
+    pub fn hyphen_api(self) -> &'static str {
+        match self {
+            Network::Mainnet => "https://hy.kw.vg/api/v1",
+            Network::Testnet => "https://ts.kw.vg/api/v1",
+        }
+    }
+
     pub fn default_port(self) -> u16 {
         match self {
             Network::Mainnet => 9999,

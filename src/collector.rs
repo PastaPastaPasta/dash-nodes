@@ -313,7 +313,7 @@ async fn sync_masternodes(ctx: &NetCtx, height: i64) -> Result<()> {
                         first_seen, updated, removed, core_p2p, platform_banned)
                      VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?22,NULL,?23,?24)
                      ON CONFLICT(protx) DO UPDATE SET type=excluded.type, collateral=excluded.collateral,
-                        collateral_address=excluded.collateral_address, operator_reward=excluded.operator_reward,
+                        collateral_address=coalesce(excluded.collateral_address, collateral_address), operator_reward=excluded.operator_reward,
                         service=excluded.service, platform_p2p=excluded.platform_p2p,
                         platform_https=excluded.platform_https, platform_node_id=excluded.platform_node_id,
                         payout_address=excluded.payout_address, operator_payout_address=excluded.operator_payout_address,
