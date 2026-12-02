@@ -22,6 +22,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use rand::seq::SliceRandom;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
@@ -444,7 +445,8 @@ async fn check_spent(ctx: &NetCtx, client: &reqwest::Client) -> Result<()> {
                     Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))
                 })?;
             let now = db::now();
-            // Never asked first, then the oldest answers.
+            // Never asked first, then the oldest answers. Ties go in random order, so addresses Hyphen keeps
+            // failing on can't hold back the same others every round.
             let mut due: Vec<(i64, &str)> = candidates
                 .into_iter()
                 .filter_map(|a| match last.get(a) {
@@ -453,7 +455,8 @@ async fn check_spent(ctx: &NetCtx, client: &reqwest::Client) -> Result<()> {
                     Some(_) => None,
                 })
                 .collect();
-            due.sort();
+            due.shuffle(&mut rand::rng());
+            due.sort_by_key(|&(checked, _)| checked);
             Ok(due.into_iter().take(PER_ROUND).map(|(_, a)| a.to_owned()).collect())
         })
         .await?;
