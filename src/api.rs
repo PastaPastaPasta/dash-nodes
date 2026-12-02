@@ -25,6 +25,7 @@ use crate::collector::{payments_range, pose_status};
 use crate::crawler::network_stats;
 use crate::db::{self, day_of, get_meta, query_all};
 use crate::network::Network;
+use crate::quantum;
 use crate::readiness::{self, Handshake, Input, Readiness, Tally, evaluate};
 use crate::rewards;
 use crate::state::NetCtx;
@@ -245,9 +246,10 @@ async fn summary(State(nets): State<Nets>, UrlPath(net): UrlPath<String>) -> Api
             let returns = network_returns(c, view.platform_yields(c)?)?;
             let platform = platform_summary(c)?;
             let dkg_readiness = readiness_summary(c, id)?;
+            let quantum = quantum::summary(c)?;
             Ok(json!({
                 "crawl": crawl, "day_ago": day_ago, "dists": dists, "networks": networks, "returns": returns,
-                "platform": platform, "dkg_readiness": dkg_readiness,
+                "platform": platform, "dkg_readiness": dkg_readiness, "quantum": quantum,
             }))
         })
         .await?;
@@ -506,6 +508,7 @@ async fn masternodes(State(nets): State<Nets>, UrlPath(net): UrlPath<String>) ->
             let latest = latest_crawl(c)?;
             let now = db::now();
             let mut platform = rewards::list_fields(c, &view)?;
+            let quantum = quantum::verdicts(c)?;
             let sql = format!(
                 "SELECT {MN_COLUMNS}, u7.ok AS ok7, u7.a AS a7, u30.ok AS ok30, u30.a AS a30
                  FROM masternodes m LEFT JOIN nodes n ON n.addr = m.service AND m.removed IS NULL
@@ -519,9 +522,11 @@ async fn masternodes(State(nets): State<Nets>, UrlPath(net): UrlPath<String>) ->
                 let mut v = mn_json(r, latest)?;
                 v["uptime_7d"] = uptime(r.get("ok7")?, r.get("a7")?);
                 v["uptime_30d"] = uptime(r.get("ok30")?, r.get("a30")?);
-                if let Some(p) = v["protx"].as_str().and_then(|p| platform.remove(p)) {
+                let protx = r.get::<_, String>("protx")?;
+                if let Some(p) = platform.remove(&protx) {
                     v["platform"] = p;
                 }
+                v["quantum"] = json!(quantum.get(&protx).map(quantum::Verdict::json));
                 Ok(v)
             })?;
             let tip: Option<i64> = c.query_row("SELECT max(height) FROM blocks", [], |r| r.get(0))?;
@@ -629,6 +634,7 @@ async fn masternode(State(nets): State<Nets>, UrlPath((net, protx)): UrlPath<(St
                 change_json,
             )?;
             mn["changes"] = json!(changes);
+            mn["quantum"] = json!(quantum::verdict(c, &protx)?.as_ref().map(quantum::Verdict::json));
             // The thresholds, so the page can quote them.
             if let Some(d) = mn["dkg_readiness"].as_object_mut() {
                 d.insert("rules".into(), readiness::rules_json());

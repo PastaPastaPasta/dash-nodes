@@ -86,6 +86,7 @@ CREATE TABLE IF NOT EXISTS masternodes (
     type                    TEXT NOT NULL,   -- Regular | Evo
     collateral              TEXT,            -- txid-index
     collateral_address      TEXT,
+    collateral_type         TEXT,            -- the collateral output's script type (gettxout)
     operator_reward         REAL,
     service                 TEXT,            -- primary core P2P address (the first of core_p2p)
     core_p2p                TEXT,            -- JSON array of every core P2P address (v24 ExtNetInfo)
@@ -110,6 +111,14 @@ CREATE TABLE IF NOT EXISTS masternodes (
     removed                 INTEGER          -- set when the ProTx left the registered list
 );
 CREATE INDEX IF NOT EXISTS masternodes_service ON masternodes(service);
+
+-- Whether a collateral address ever spent, per Hyphen (quantum.rs). `spent` never goes back to 0.
+CREATE TABLE IF NOT EXISTS collateral_keys (
+    address TEXT PRIMARY KEY,
+    spent   INTEGER NOT NULL,
+    checked INTEGER NOT NULL,
+    height  INTEGER                          -- Hyphen's height when it answered
+) WITHOUT ROWID;
 
 -- Port-check results per masternode per UTC day (uptime).
 CREATE TABLE IF NOT EXISTS mn_daily (
@@ -296,7 +305,7 @@ pub struct Db {
 }
 
 /// Columns added after the first release, for databases created before them: (table, column, type).
-const ADDED_COLUMNS: [(&str, &str, &str); 12] = [
+const ADDED_COLUMNS: [(&str, &str, &str); 13] = [
     ("nodes", "continent", "TEXT"),
     ("nodes", "city", "TEXT"),
     ("nodes", "lat", "REAL"),
@@ -309,6 +318,7 @@ const ADDED_COLUMNS: [(&str, &str, &str); 12] = [
     ("platform_status", "drive_protocol_next", "INTEGER"),
     ("nodes", "mn_protx", "TEXT"),
     ("nodes", "last_announce", "INTEGER"),
+    ("masternodes", "collateral_type", "TEXT"),
 ];
 
 /// Every core P2P address of every registered masternode (the primary `service` for rows the

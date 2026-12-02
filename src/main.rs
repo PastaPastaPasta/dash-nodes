@@ -10,6 +10,7 @@ mod mnauth;
 mod network;
 mod p2p;
 mod platform;
+mod quantum;
 mod readiness;
 mod reference;
 mod rewards;
@@ -362,6 +363,7 @@ async fn serve(args: ServeArgs) -> Result<()> {
         supervise("validator sets", &ctx, rewards::run_quorums);
         supervise("upgrade vote", &ctx, rewards::run_votes);
         supervise("activation", &ctx, activation::run);
+        supervise("collateral keys", &ctx, quantum::run);
         tracing::info!("{}: dashd at {url}", net.name());
         nets.insert(net, ctx);
     }
