@@ -10,8 +10,8 @@
 //!   script with its keys). Our dashd is pruned and has no address index, so Hyphen answers this; it is
 //!   asked only about addresses nothing else has exposed.
 //! - `p2pk`: the collateral output pays a bare public key.
-//! - `key_reuse`: the key is also another masternode's owner or voting key, which signs ProUpRegTxes on
-//!   Core and withdrawals and votes on Platform. Consensus only keeps a masternode's own keys apart from
+//! - `key_reuse`: the key is also another masternode's owner or voting key (now, or before a change
+//!   `mn_changes` recorded), which signs ProUpRegTxes on Core and withdrawals and votes on Platform. Consensus only keeps a masternode's own keys apart from
 //!   its collateral (`bad-protx-collateral-reuse`). Counted without looking for such a signature.
 //!
 //! A shared collateral (`keyless`) is held by no key of its own. Off-chain disclosure doesn't count. Not
@@ -92,6 +92,22 @@ struct Answer {
     spent: bool,
     /// Hyphen's height when it answered.
     height: Option<i64>,
+    checked: i64,
+}
+
+impl Answer {
+    /// "Spent" always holds; "never spent" only from an index that had reached the registration.
+    fn usable(&self, registered: Option<i64>) -> bool {
+        self.spent || matches!((self.height, registered), (Some(h), Some(reg)) if h >= reg)
+    }
+}
+
+/// What the verdicts are worked out from.
+struct Loaded {
+    rows: Vec<Collateral>,
+    answers: HashMap<String, Answer>,
+    /// Owner and voting addresses masternodes have since replaced (`mn_changes`).
+    past_keys: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -120,25 +136,28 @@ struct Seen<'a> {
 }
 
 impl<'a> Seen<'a> {
-    fn of(rows: &'a [Collateral]) -> Self {
+    fn of(rows: &'a [Collateral], past_keys: &'a [String]) -> Self {
         Seen {
             signed: rows.iter().filter(|r| r.external() == Some(true)).filter_map(|r| r.address.as_deref()).collect(),
-            roles: rows.iter().flat_map(|r| r.keys.iter().map(String::as_str)).collect(),
+            roles: rows
+                .iter()
+                .flat_map(|r| r.keys.iter().map(String::as_str))
+                .chain(past_keys.iter().map(String::as_str))
+                .collect(),
         }
     }
 }
 
 /// Verdicts for the registered masternodes in `rows`. `answers`: what Hyphen lately said about each address.
-fn assess(rows: &[Collateral], answers: &HashMap<String, Answer>) -> HashMap<String, Verdict> {
-    let seen = Seen::of(rows);
+fn assess(l: &Loaded) -> HashMap<String, Verdict> {
+    let (rows, answers) = (&l.rows, &l.answers);
+    let seen = Seen::of(rows, &l.past_keys);
     rows.iter()
         .filter(|r| !r.removed)
         .map(|r| {
             let addr = r.address.as_deref();
             // An index that hadn't reached the registration yet knows nothing about this collateral.
-            let answer = addr
-                .and_then(|a| answers.get(a))
-                .filter(|a| a.spent || a.height.zip(r.registered).is_none_or(|(h, reg)| h >= reg));
+            let answer = addr.and_then(|a| answers.get(a)).filter(|a| a.usable(r.registered));
             let mut exposed_by = Vec::new();
             if r.external() == Some(true) || addr.is_some_and(|a| seen.signed.contains(a)) {
                 exposed_by.push(Exposure::Registration);
@@ -166,8 +185,9 @@ fn assess(rows: &[Collateral], answers: &HashMap<String, Answer>) -> HashMap<Str
 }
 
 /// Addresses whose answer only Hyphen can give: nothing on chain we can see exposes them.
-fn to_check(rows: &[Collateral]) -> HashSet<&str> {
-    let seen = Seen::of(rows);
+fn to_check(l: &Loaded) -> HashSet<&str> {
+    let rows = &l.rows;
+    let seen = Seen::of(rows, &l.past_keys);
     rows.iter()
         .filter(|r| !r.removed && r.external() == Some(false))
         .filter_map(|r| r.address.as_deref())
@@ -175,11 +195,7 @@ fn to_check(rows: &[Collateral]) -> HashSet<&str> {
         .collect()
 }
 
-fn load_where(
-    c: &Connection,
-    filter: &str,
-    params: impl rusqlite::Params,
-) -> rusqlite::Result<(Vec<Collateral>, HashMap<String, Answer>)> {
+fn load_where(c: &Connection, filter: &str, params: impl rusqlite::Params) -> rusqlite::Result<Loaded> {
     let rows = query_all(
         c,
         &format!(
@@ -209,26 +225,33 @@ fn load_where(
     )?;
     let answers = query_all(
         c,
-        "SELECT address, spent, height FROM collateral_keys WHERE spent = 1 OR checked >= ?1",
+        "SELECT address, spent, height, checked FROM collateral_keys WHERE spent = 1 OR checked >= ?1",
         [db::now() - STALE],
-        |r| Ok((r.get(0)?, Answer { spent: r.get(1)?, height: r.get(2)? })),
+        |r| Ok((r.get(0)?, Answer { spent: r.get(1)?, height: r.get(2)?, checked: r.get(3)? })),
     )?;
-    Ok((rows, answers))
+    let past: Vec<String> = query_all(
+        c,
+        "SELECT DISTINCT old FROM mn_changes WHERE field IN ('owner_address', 'voting_address') AND old IS NOT NULL",
+        [],
+        |r| r.get(0),
+    )?;
+    let past_keys = past.iter().flat_map(|s| s.split(',')).filter(|s| !s.is_empty()).map(str::to_owned).collect();
+    Ok(Loaded { rows, answers, past_keys })
 }
 
-fn load(c: &Connection) -> rusqlite::Result<(Vec<Collateral>, HashMap<String, Answer>)> {
+fn load(c: &Connection) -> rusqlite::Result<Loaded> {
     load_where(c, "1", [])
 }
 
 /// One masternode's verdict, from it and the others whose collateral or keys share its address.
 pub fn verdict(c: &Connection, protx: &str) -> rusqlite::Result<Option<Verdict>> {
-    let (rows, answers) = load_where(
+    let loaded = load_where(
         c,
         "protx = ?1 OR ?2 IN (collateral_address, owner_address, voting_address)
             OR instr(',' || owner_address || ',', ',' || ?2 || ',') > 0",
         params![protx, address_of(c, protx)?],
     )?;
-    Ok(assess(&rows, &answers).remove(protx))
+    Ok(assess(&loaded).remove(protx))
 }
 
 fn address_of(c: &Connection, protx: &str) -> rusqlite::Result<Option<String>> {
@@ -238,8 +261,7 @@ fn address_of(c: &Connection, protx: &str) -> rusqlite::Result<Option<String>> {
 
 /// Every registered masternode's verdict, by ProTx hash.
 pub fn verdicts(c: &Connection) -> rusqlite::Result<HashMap<String, Verdict>> {
-    let (rows, answers) = load(c)?;
-    Ok(assess(&rows, &answers))
+    Ok(assess(&load(c)?))
 }
 
 #[derive(Clone, Copy, Default)]
@@ -285,8 +307,9 @@ impl Tally {
 /// Network totals: registered masternodes and their collateral (in DASH) by verdict, overall and per
 /// type, how many each kind of exposure reaches, and how old the oldest "never spent" answer in use is.
 pub fn summary(c: &Connection) -> rusqlite::Result<Value> {
-    let (rows, answers) = load(c)?;
-    let verdicts = assess(&rows, &answers);
+    let loaded = load(c)?;
+    let verdicts = assess(&loaded);
+    let rows = &loaded.rows;
     let (mut all, mut regular, mut evo) = (Tally::default(), Tally::default(), Tally::default());
     let mut by = [0i64; EXPOSURES.len()];
     for r in rows.iter().filter(|r| !r.removed) {
@@ -298,11 +321,13 @@ pub fn summary(c: &Connection) -> rusqlite::Result<Value> {
             by[i] += i64::from(v.exposed_by.contains(e));
         }
     }
-    let checked: Option<i64> = c.query_row(
-        "SELECT min(checked) FROM collateral_keys WHERE spent = 0 AND checked >= ?1",
-        [db::now() - STALE],
-        |r| r.get(0),
-    )?;
+    // How old the oldest "never spent" answer behind a safe verdict is.
+    let checked = rows
+        .iter()
+        .filter(|r| verdicts.get(&r.protx).is_some_and(|v| v.safe == Some(true)))
+        .filter_map(|r| loaded.answers.get(r.address.as_deref()?))
+        .map(|a| a.checked)
+        .min();
     let mut out = all.json();
     out["exposed_by"] = EXPOSURES.iter().zip(by).map(|(e, n)| (e.name().to_owned(), json!(n))).collect();
     out["types"] = json!({"Regular": regular.json(), "Evo": evo.json()});
@@ -405,15 +430,15 @@ fn parse_hyphen(address: &str, v: &Value) -> Result<Answer> {
         _ => None,
     }
     .ok_or_else(|| anyhow!("no totalSent"))?;
-    Ok(Answer { spent: sent > 0, height: v["asOfHeight"].as_i64() })
+    Ok(Answer { spent: sent > 0, height: v["asOfHeight"].as_i64(), checked: db::now() })
 }
 
 async fn check_spent(ctx: &NetCtx, client: &reqwest::Client) -> Result<()> {
     let due: Vec<String> = ctx
         .db
         .read(|c| {
-            let (rows, _) = load(c)?;
-            let candidates = to_check(&rows);
+            let loaded = load(c)?;
+            let candidates = to_check(&loaded);
             let last: HashMap<String, (bool, i64)> =
                 query_all(c, "SELECT address, spent, checked FROM collateral_keys", [], |r| {
                     Ok((r.get(0)?, (r.get(1)?, r.get(2)?)))
@@ -433,8 +458,21 @@ async fn check_spent(ctx: &NetCtx, client: &reqwest::Client) -> Result<()> {
         })
         .await?;
     let base = ctx.net.hyphen_api();
+    let mut unreachable = 0;
     for address in due {
-        let resp = client.get(format!("{base}/address/{address}")).send().await.context("hyphen")?;
+        // A request that times out may be this address alone; a few in a row, Hyphen itself.
+        let resp = match client.get(format!("{base}/address/{address}")).send().await {
+            Ok(r) => {
+                unreachable = 0;
+                r
+            }
+            Err(e) if unreachable < 2 => {
+                unreachable += 1;
+                tracing::debug!(net = ctx.net.name(), "hyphen {address}: {e:#}");
+                continue;
+            }
+            Err(e) => return Err(e).context("hyphen"),
+        };
         let status = resp.status();
         // Down or limiting us: try again next round. An answer about this address alone: skip it.
         if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
@@ -458,7 +496,7 @@ async fn check_spent(ctx: &NetCtx, client: &reqwest::Client) -> Result<()> {
                     "INSERT INTO collateral_keys (address, spent, checked, height) VALUES (?1, ?2, ?3, ?4)
                      ON CONFLICT(address) DO UPDATE SET spent = max(spent, excluded.spent),
                         checked = excluded.checked, height = excluded.height",
-                    params![address, answer.spent, db::now(), answer.height],
+                    params![address, answer.spent, answer.checked, answer.height],
                 )?;
                 Ok(())
             })
@@ -488,7 +526,11 @@ mod tests {
     }
 
     fn unspent(addrs: &[&str]) -> HashMap<String, Answer> {
-        addrs.iter().map(|a| (a.to_string(), Answer { spent: false, height: Some(100) })).collect()
+        addrs.iter().map(|a| (a.to_string(), Answer { spent: false, height: Some(100), checked: 0 })).collect()
+    }
+
+    fn with(rows: &[Collateral], answers: HashMap<String, Answer>) -> Loaded {
+        Loaded { rows: rows.to_vec(), answers, past_keys: Vec::new() }
     }
 
     fn names(v: &Verdict) -> Vec<&'static str> {
@@ -498,7 +540,7 @@ mod tests {
     #[test]
     fn external_collateral_is_exposed_by_its_registration() {
         let rows = [mn(P1, "ffff-1", None)];
-        let v = &assess(&rows, &HashMap::new())[P1];
+        let v = &assess(&with(&rows, HashMap::new()))[P1];
         assert_eq!(names(v), ["registration"]);
         assert_eq!(v.safe, Some(false));
     }
@@ -506,18 +548,29 @@ mod tests {
     #[test]
     fn own_collateral_is_safe_only_once_hyphen_says_unspent() {
         let rows = [mn(P1, &format!("{P1}-0"), Some("Xa"))];
-        assert_eq!(assess(&rows, &HashMap::new())[P1].safe, None);
-        assert_eq!(assess(&rows, &unspent(&["Xa"]))[P1], Verdict { safe: Some(true), ..Default::default() });
-        let spent = HashMap::from([("Xa".to_string(), Answer { spent: true, height: Some(1) })]);
-        assert_eq!(names(&assess(&rows, &spent)[P1]), ["spent"]);
-        assert_eq!(to_check(&rows), HashSet::from(["Xa"]));
+        assert_eq!(assess(&with(&rows, HashMap::new()))[P1].safe, None);
+        assert_eq!(assess(&with(&rows, unspent(&["Xa"])))[P1], Verdict { safe: Some(true), ..Default::default() });
+        let spent = HashMap::from([("Xa".to_string(), Answer { spent: true, height: Some(1), checked: 0 })]);
+        assert_eq!(names(&assess(&with(&rows, spent))[P1]), ["spent"]);
+        assert_eq!(to_check(&with(&rows, HashMap::new())), HashSet::from(["Xa"]));
     }
 
     #[test]
-    fn an_index_behind_the_registration_proves_nothing() {
+    fn an_index_behind_the_registration_or_without_a_height_proves_nothing() {
         let rows = [mn(P1, &format!("{P1}-0"), Some("Xa"))];
-        let behind = HashMap::from([("Xa".to_string(), Answer { spent: false, height: Some(99) })]);
-        assert_eq!(assess(&rows, &behind)[P1].safe, None);
+        for height in [Some(99), None] {
+            let behind = HashMap::from([("Xa".to_string(), Answer { spent: false, height, checked: 0 })]);
+            assert_eq!(assess(&with(&rows, behind))[P1].safe, None);
+        }
+    }
+
+    #[test]
+    fn a_key_another_masternode_has_since_replaced_still_counts() {
+        let rows = [mn(P1, &format!("{P1}-0"), Some("Xa"))];
+        let mut loaded = with(&rows, unspent(&["Xa"]));
+        loaded.past_keys = vec!["Xa".into()];
+        assert_eq!(names(&assess(&loaded)[P1]), ["key_reuse"]);
+        assert!(to_check(&loaded).is_empty());
     }
 
     #[test]
@@ -530,11 +583,11 @@ mod tests {
             removed,
             mn("dd04", "dd04-1", Some("Xb")),
         ];
-        let v = assess(&rows, &unspent(&["Xa", "Xb"]));
+        let v = assess(&with(&rows, unspent(&["Xa", "Xb"])));
         assert_eq!(names(&v[P1]), ["registration"]);
         assert_eq!(names(&v["dd04"]), ["registration"]);
         assert!(!v.contains_key(P3));
-        assert!(to_check(&rows).is_empty());
+        assert!(to_check(&with(&rows, HashMap::new())).is_empty());
     }
 
     #[test]
@@ -542,8 +595,8 @@ mod tests {
         let mut other = mn(P2, "dddd-0", Some("Xo"));
         other.keys = vec!["Xq".into(), "Xa".into()];
         let rows = [mn(P1, &format!("{P1}-0"), Some("Xa")), other];
-        assert_eq!(names(&assess(&rows, &unspent(&["Xa"]))[P1]), ["key_reuse"]);
-        assert!(to_check(&rows).is_empty());
+        assert_eq!(names(&assess(&with(&rows, unspent(&["Xa"])))[P1]), ["key_reuse"]);
+        assert!(to_check(&with(&rows, HashMap::new())).is_empty());
     }
 
     #[test]
@@ -553,11 +606,11 @@ mod tests {
         let mut shared = mn(P2, &format!("{P2}-0"), None);
         shared.script_type = Some("nonstandard".into());
         let rows = [p2pk, shared];
-        let v = assess(&rows, &HashMap::new());
+        let v = assess(&with(&rows, HashMap::new()));
         assert_eq!(names(&v[P1]), ["p2pk"]);
         assert_eq!(v[P2], Verdict { keyless: true, ..Default::default() });
         assert_eq!(v[P2].json(), json!({"safe": null, "exposed_by": [], "keyless": true}));
-        assert!(to_check(&rows).is_empty());
+        assert!(to_check(&with(&rows, HashMap::new())).is_empty());
     }
 
     #[test]
@@ -589,6 +642,15 @@ mod tests {
         for p in [P1, P2, P3] {
             assert_eq!(verdict(&c, p).unwrap().as_ref(), all.get(p));
         }
+
+        c.execute(
+            "INSERT INTO mn_changes (ts, protx, field, old, new) VALUES (0, ?1, 'voting_address', 'Xq,Xb', 'Xv')",
+            [P3],
+        )
+        .unwrap();
+        assert_eq!(verdicts(&c).unwrap()[P2].exposed_by, [Exposure::KeyReuse]);
+        assert_eq!(summary(&c).unwrap()["checked"], json!(null));
+        c.execute("DELETE FROM mn_changes", []).unwrap();
 
         c.execute("UPDATE collateral_keys SET checked = ?1 WHERE address = 'Xb'", [now - STALE - 1]).unwrap();
         assert_eq!(verdict(&c, P2).unwrap().unwrap().safe, None);

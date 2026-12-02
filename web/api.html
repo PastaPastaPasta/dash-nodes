@@ -79,9 +79,11 @@
         ProRegTx that names an existing output as collateral carries the collateral key's signature, and the public key can be
         recovered from it; one at an address exposes every collateral there), <code>spent</code> (the address has spent an output,
         which shows the key), <code>p2pk</code> (the collateral pays a bare public key) and <code>key_reuse</code> (the key is also
-        another masternode's owner or voting key, which signs on Core and Platform; counted without looking for a signature).
-        Whether an address spent comes from Hyphen's address index, asked only about addresses nothing else exposes, every
-        6 hours; an answer older than 12 hours no longer counts. <code>checked</code> is when the oldest answer still counted came.
+        another masternode's owner or voting key, now or before a change we recorded, which signs on Core and Platform; counted
+        without looking for a signature). Whether an address spent comes from Hyphen's address index, asked only about addresses
+        nothing else exposes, every 6 hours. A "never spent" answer counts for 12 hours, and only from an index that had reached
+        the registration; a "spent" one always counts. <code>checked</code> is when the oldest answer behind a <code>safe</code>
+        verdict came, or <code>null</code> when none is safe.
         Nothing off chain counts.</p>
       <pre class="code">curl https://radar.dashhq.org/api/v1/mainnet/summary | jq '.dists.mn.version'</pre>
     </div>
