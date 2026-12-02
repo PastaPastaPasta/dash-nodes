@@ -73,14 +73,16 @@
         <code>rules.protocol_check</code> is false (as it was until Dash Core 24 was released) the <code>protocol</code> check doesn't count:
         it's left out of each masternode's result and of <code>overall</code>, and <code>version_only</code> is 0.</p>
       <p class="sub"><code>quantum</code> counts registered masternodes, and their collateral in DASH (<code>collateral</code>), by
-        whether the collateral key's public key is on chain: <code>safe</code> (never), <code>exposed</code> or <code>unknown</code> (not
-        checked yet), overall and per type in <code>types</code>. <code>exposed_by</code> counts the masternodes each kind of exposure
-        reaches: <code>registration</code> (a ProRegTx that names an existing output as collateral carries the collateral key's
-        signature, and the public key can be recovered from it; one at an address exposes every collateral there), <code>spent</code>
-        (the address has spent an output, which shows the key) and <code>p2pk</code> (the collateral pays a bare public key).
-        Whether an address spent comes from Hyphen's address index, asked only about addresses nothing else exposes;
-        <code>checked</code> is when it last answered. Owner and voting keys can't be the collateral key, so their signatures don't count,
-        nor does anything off chain.</p>
+        whether the collateral key's public key is on chain: <code>safe</code> (never), <code>exposed</code>, <code>unknown</code> (not
+        checked lately) or <code>keyless</code> (a shared collateral, which no key of its own holds), overall and per type in
+        <code>types</code>. <code>exposed_by</code> counts the masternodes each kind of exposure reaches: <code>registration</code> (a
+        ProRegTx that names an existing output as collateral carries the collateral key's signature, and the public key can be
+        recovered from it; one at an address exposes every collateral there), <code>spent</code> (the address has spent an output,
+        which shows the key), <code>p2pk</code> (the collateral pays a bare public key) and <code>key_reuse</code> (the key is also
+        another masternode's owner or voting key, which signs on Core and Platform; counted without looking for a signature).
+        Whether an address spent comes from Hyphen's address index, asked only about addresses nothing else exposes, every
+        6 hours; an answer older than 12 hours no longer counts. <code>checked</code> is when the oldest answer still counted came.
+        Nothing off chain counts.</p>
       <pre class="code">curl https://radar.dashhq.org/api/v1/mainnet/summary | jq '.dists.mn.version'</pre>
     </div>
     <div class="api-ep" id="history" data-anchor="GET /api/v1/{net}/history">
@@ -107,7 +109,8 @@
         <code>lat</code>/<code>lon</code>, <code>asn</code> and <code>as_org</code>; <code>network</code> is the service address's network.
         <code>dkg_readiness</code> is <code>{overall, checks}</code>, each <code>pass</code>, <code>fail</code> or <code>unknown</code>
         (see <code>summary</code>), or <code>null</code> for a removed masternode. <code>quantum</code> is
-        <code>{safe, exposed_by}</code> for its collateral key (see <code>summary</code>; <code>safe</code> is <code>null</code> until known),
+        <code>{safe, exposed_by}</code> for its collateral key (see <code>summary</code>; <code>safe</code> is <code>null</code> until known,
+        and a shared collateral has <code>keyless: true</code>),
         or <code>null</code> for a removed masternode. Evonodes have <code>platform</code>:
         <code>{last_epoch, d30, epoch_blocks, next, in_sets}</code>, the credits they earned in the last finished epoch and over 30 days, the
         blocks they proposed so far this epoch and when their next turn to propose is due (unix time, an estimate; <code>null</code> when

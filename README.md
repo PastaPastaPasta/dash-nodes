@@ -31,7 +31,8 @@ mnowatch.org/user-agents and the old dashninja.pl:
 - **Quantum-safe collateral** (`src/quantum.rs`): whether each masternode's collateral key has its public key on
   chain, where a quantum computer could work out the private key. It is when the ProRegTx names an existing output as
   collateral (that ProRegTx carries the collateral key's signature, which gives the public key away), when the address
-  has spent anything, or when the collateral pays a bare public key. The collateral's script comes from dashd's UTXO set;
+  has spent anything, when the collateral pays a bare public key, or when the key is also another masternode's owner or
+  voting key. The collateral's script comes from dashd's UTXO set;
   whether an address spent comes from Hyphen's address index (`hy.kw.vg`, `ts.kw.vg`), asked only about addresses
   nothing else exposes. The summary counts masternodes and collateral by verdict.
 - **Platform rewards:** what each evonode earned per Platform epoch, worked out from Drive's own record of each
