@@ -7,7 +7,7 @@ const PAGE = 200;
 /** A large amount in a tile: short, with the exact figure on hover. */
 const amount = (duffs) => el("span", { title: `${dashOf(duffs)} DASH`, text: `${compact(duffs / 1e8)} DASH` });
 const dashOf = (duffs) => (duffs / 1e8).toLocaleString("en-US", { maximumFractionDigits: 0 });
-const explorer = (a) => `https://explorer.dashhq.org/address/${a}${net === "testnet" ? "?network=testnet" : ""}`;
+const explorer = (a) => `https://explorer.dashhq.org/address/${encodeURIComponent(a)}${net === "testnet" ? "?network=testnet" : ""}`;
 
 const REASONS = {
   spent: ["Has spent", "Spending an output shows the key (or a P2SH redeem script with its keys) in the input."],
@@ -101,7 +101,8 @@ async function main() {
     return;
   }
   lede.textContent = `Every address holding more than ${fmt(doc.min_balance / 1e8)} DASH, and whether its public key is on chain.` +
-    ` As of block ${fmt(doc.height)}${doc.fetched ? `, read ${dateTime(doc.fetched)}` : ""}; addresses come from Hyphen's index, masternodes from our dashd.`;
+    `${doc.height ? ` As of block ${fmt(doc.height)}` : ""}${doc.fetched ? `${doc.height ? "," : ""} read ${dateTime(doc.fetched)}` : ""}.` +
+    " Addresses come from Hyphen's index, masternodes from our dashd.";
   totals();
   explain();
   filters();

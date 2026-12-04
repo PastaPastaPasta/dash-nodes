@@ -132,7 +132,7 @@ CREATE TABLE IF NOT EXISTS rich_addresses (
 CREATE TABLE IF NOT EXISTS address_scripts (
     address  TEXT PRIMARY KEY,
     tx_count INTEGER NOT NULL,
-    p2pk     INTEGER NOT NULL,
+    p2pk     INTEGER,                        -- NULL: its outputs couldn't be read to the end
     checked  INTEGER NOT NULL
 ) WITHOUT ROWID;
 

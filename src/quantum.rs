@@ -37,7 +37,7 @@ const STALE: i64 = 2 * RECHECK;
 const PER_ROUND: usize = 200;
 const RPC_CHUNK: usize = 200;
 /// The pause before each Hyphen request.
-const PACE: Duration = Duration::from_millis(300);
+const PACE: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Exposure {
@@ -65,13 +65,13 @@ pub(crate) struct Collateral {
     pub(crate) protx: String,
     pub(crate) evo: bool,
     /// `txid-index`.
-    pub(crate) outpoint: Option<String>,
+    outpoint: Option<String>,
     pub(crate) address: Option<String>,
     /// gettxout's `scriptPubKey.type`.
-    pub(crate) script_type: Option<String>,
-    pub(crate) registered: Option<i64>,
+    script_type: Option<String>,
+    registered: Option<i64>,
     /// Owner and voting addresses (several, comma-separated, for a shared masternode).
-    pub(crate) keys: Vec<String>,
+    keys: Vec<String>,
     pub(crate) removed: bool,
 }
 
@@ -91,7 +91,7 @@ impl Collateral {
 
 /// Hyphen's answer about an address.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Answer {
+struct Answer {
     spent: bool,
     /// Hyphen's height when it answered.
     height: Option<i64>,
@@ -108,7 +108,7 @@ impl Answer {
 /// What the verdicts are worked out from.
 pub(crate) struct Loaded {
     pub(crate) rows: Vec<Collateral>,
-    pub(crate) answers: HashMap<String, Answer>,
+    answers: HashMap<String, Answer>,
     /// Owner and voting addresses masternodes have since replaced (`mn_changes`).
     pub(crate) past_keys: Vec<String>,
 }
@@ -402,11 +402,14 @@ pub async fn run(ctx: Arc<NetCtx>) {
         if let Err(e) = fill_collateral(&ctx).await {
             tracing::warn!(net = ctx.net.name(), "collateral scripts: {e:#}");
         }
-        if let Err(e) = check_spent(&ctx, &client).await {
-            tracing::warn!(net = ctx.net.name(), "collateral spends: {e:#}");
-        }
-        if let Err(e) = crate::rich::round(&ctx, &client).await {
-            tracing::warn!(net = ctx.net.name(), "large addresses: {e:#}");
+        // Hyphen down or limiting us: leave the large addresses for the next round.
+        match check_spent(&ctx, &client).await {
+            Err(e) => tracing::warn!(net = ctx.net.name(), "collateral spends: {e:#}"),
+            Ok(()) => {
+                if let Err(e) = crate::rich::round(&ctx, &client).await {
+                    tracing::warn!(net = ctx.net.name(), "large addresses: {e:#}");
+                }
+            }
         }
         tokio::time::sleep(ROUND).await;
     }

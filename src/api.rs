@@ -940,7 +940,6 @@ fn recent_payments(c: &Connection, protx: &str, before: Option<i64>, limit: i64)
     )?)
 }
 
-/// Block hashes for the bench to check headers against (see reference.rs).
 const X_ROBOTS_TAG: header::HeaderName = header::HeaderName::from_static("x-robots-tag");
 const NOINDEX: &str = "noindex, nofollow";
 
@@ -951,6 +950,7 @@ async fn quantum_list(State(nets): State<Nets>, UrlPath(net): UrlPath<String>) -
     Ok(Json(body))
 }
 
+/// Block hashes for the bench to check headers against (see reference.rs).
 async fn reference(State(nets): State<Nets>, UrlPath(net): UrlPath<String>) -> ApiResult {
     let ctx = net_ctx(&nets, &net)?;
     let r = ctx.reference.read().unwrap().clone();
