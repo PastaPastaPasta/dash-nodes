@@ -18,7 +18,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
-use tower_http::set_header::SetResponseHeaderLayer;
+use tower_http::set_header::{SetResponseHeader, SetResponseHeaderLayer};
 
 use crate::addr::net_of;
 use crate::collector::{payments_range, pose_status};
@@ -46,6 +46,7 @@ pub fn router(nets: Nets, web: &Path) -> Router {
         .route("/api/v1/{net}/platform", get(platform_rewards))
         .route("/api/v1/{net}/activation", get(activation))
         .route("/api/v1/{net}/reference", get(reference))
+        .route("/api/v1/{net}/quantum", get(quantum_list))
         .with_state(nets)
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
@@ -62,6 +63,11 @@ pub fn router(nets: Nets, web: &Path) -> Router {
         .route_service("/v24", page("v24.html"))
         .route_service("/mn/{protx}", page("mn.html"))
         .route_service("/api", page("api.html"))
+        // Unlisted: no link to it, and kept out of search engines.
+        .route_service(
+            "/quantum",
+            SetResponseHeader::overriding(page("quantum.html"), X_ROBOTS_TAG, HeaderValue::from_static(NOINDEX)),
+        )
         .nest_service("/assets", ServeDir::new(web.join("assets")))
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
@@ -935,6 +941,16 @@ fn recent_payments(c: &Connection, protx: &str, before: Option<i64>, limit: i64)
 }
 
 /// Block hashes for the bench to check headers against (see reference.rs).
+const X_ROBOTS_TAG: header::HeaderName = header::HeaderName::from_static("x-robots-tag");
+const NOINDEX: &str = "noindex, nofollow";
+
+/// Every address holding more than 100 DASH and whether its public key is on chain (rich.rs).
+async fn quantum_list(State(nets): State<Nets>, UrlPath(net): UrlPath<String>) -> ApiResult {
+    let ctx = net_ctx(&nets, &net)?;
+    let body = ctx.db.read(crate::rich::document).await?;
+    Ok(Json(body))
+}
+
 async fn reference(State(nets): State<Nets>, UrlPath(net): UrlPath<String>) -> ApiResult {
     let ctx = net_ctx(&nets, &net)?;
     let r = ctx.reference.read().unwrap().clone();

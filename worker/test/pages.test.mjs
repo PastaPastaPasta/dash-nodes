@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CSP, MN_CSP, MN_PAGE, PAGE_HEADERS, mnPage } from "../src/pages.js";
+import { CSP, MN_CSP, MN_PAGE, PAGE_HEADERS, headersFile, mnPage } from "../src/pages.js";
 
 const directives = (p) => Object.fromEntries(p.split("; ").map((d) => { const [k, ...v] = d.split(" "); return [k, v]; }));
 
@@ -37,4 +37,24 @@ test("a masternode page comes from /mn with the masternode policy, whatever the 
   const not = await mnPage(env, new Request(url), url);
   assert.equal(not.status, 304);
   assert.equal(not.headers.get("content-security-policy"), MN_CSP);
+});
+
+test("the quantum page is unlisted: noindex in its HTML and headers, and nothing on the site links to it", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const web = new URL("../../web/", import.meta.url);
+  const html = readFileSync(new URL("quantum.html", web), "utf8");
+  assert.match(html, /<meta name="robots" content="noindex, nofollow">/);
+  assert.doesNotMatch(html, /rel="canonical"|og:url/);
+  const files = [...readdirSync(web).filter((f) => f.endsWith(".html")).map((f) => new URL(f, web)),
+    ...readdirSync(new URL("assets/", web)).filter((f) => f.endsWith(".js") && f !== "quantum.js").map((f) => new URL(`assets/${f}`, web))];
+  for (const f of files) {
+    if (f.pathname.endsWith("/quantum.html")) continue;
+    assert.doesNotMatch(readFileSync(f, "utf8"), /["'`(]\/quantum\b/, `${f.pathname} links to /quantum`);
+  }
+  assert.ok(!readdirSync(web).some((f) => /sitemap/i.test(f)), "no sitemap");
+  const headers = headersFile("evo-sdk-0.0.0");
+  for (const p of ["/quantum", "/quantum/", "/quantum.html"]) {
+    assert.match(headers, new RegExp(`\\n${p.replace(".", "\\.")}\\n  X-Robots-Tag: noindex, nofollow\\n`));
+  }
+  assert.equal(headers.match(/X-Robots-Tag/g).length, 3);
 });

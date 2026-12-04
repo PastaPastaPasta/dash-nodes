@@ -908,3 +908,6 @@ tr.gap td { border-top: 2px dashed var(--grid); }
   .windows-chart .bar, .windows-chart .mark, .window-chart .actual, .milestones li.done::before { forced-color-adjust: none; }
   .v24-track, .v24-pools, .v24-mark, .v24-verdict { forced-color-adjust: none; }
 }
+
+/* /quantum: its explanation tables hold words, not hashes. */
+#explain table.kv td { word-break: normal; }

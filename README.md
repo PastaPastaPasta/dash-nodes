@@ -35,6 +35,12 @@ mnowatch.org/user-agents and the old dashninja.pl:
   voting key. The collateral's script comes from dashd's UTXO set;
   whether an address spent comes from Hyphen's address index (`hy.kw.vg`, `ts.kw.vg`), asked only about addresses
   nothing else exposes. The summary counts masternodes and collateral by verdict.
+- **Quantum page** (`/quantum`, `src/rich.rs`, unlisted: no link to it, `noindex` in its HTML and `X-Robots-Tag`):
+  every address holding more than 100 DASH, one row each, with the same rules as the collateral check: it has
+  spent, it holds a bare-pubkey output, a ProRegTx was signed with its key, or it is a masternode's owner or voting
+  key. The list is Hyphen's balances snapshot, read every 6 hours; never-spent addresses' outputs are checked for
+  bare public keys a few hundred per round, and again when their transaction count changes. API:
+  `/api/v1/{net}/quantum`.
 - **Platform rewards:** what each evonode earned per Platform epoch, worked out from Drive's own record of each
   finished epoch (from epoch 34 on mainnet) with Drive's integer arithmetic, plus its withdrawable balance, blocks
   this epoch, when its next turn to propose comes, missed turns, and the protocol upgrade vote (`src/rewards.rs`,

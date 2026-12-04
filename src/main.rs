@@ -14,6 +14,7 @@ mod quantum;
 mod readiness;
 mod reference;
 mod rewards;
+mod rich;
 mod rpc;
 mod snapshot;
 mod socks5;
