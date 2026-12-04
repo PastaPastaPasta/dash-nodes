@@ -36,6 +36,40 @@ export const PAGE_HEADERS = {
   "Cache-Control": "public, max-age=300",
 };
 
+/** Unlisted pages: nothing links to them and search engines are asked not to index them. */
+export const UNLISTED = ["/quantum", "/quantum/", "/quantum.html"];
+export const NOINDEX = "noindex, nofollow";
+
+/**
+ * The static assets' _headers file (scripts/build.mjs writes it): every page's headers, longer lifetimes for
+ * vendored files (`sdk`: the Platform SDK's versioned directory) and noindex on the unlisted pages. Each
+ * specific block detaches the default Cache-Control rather than adding a second one.
+ */
+export function headersFile(sdk) {
+  return `/*
+${Object.entries(PAGE_HEADERS).map(([k, v]) => `  ${k}: ${v}`).join("\n")}
+
+/assets/vendor/*
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
+/assets/vendor/${sdk}/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+
+/assets/fonts/*
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+
+/assets/map/*
+  ! Cache-Control
+  Cache-Control: public, max-age=86400
+${UNLISTED.map((p) => `
+${p}
+  X-Robots-Tag: ${NOINDEX}
+`).join("")}`;
+}
+
 /** A masternode page's path: /mn/<ProTx hash>. */
 export const MN_PAGE = /^\/mn\/[0-9a-fA-F]{64}\/?$/;
 

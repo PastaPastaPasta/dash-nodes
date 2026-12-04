@@ -229,6 +229,8 @@ async function publishNetwork(net) {
   // Evonodes' Platform rewards (the crawler's rewards.rs).
   await putIfServed(`v1/${net}/platform.json`, () => get(`${net}/platform`));
   await putIfServed(`v1/${net}/geo.json`, () => get(`${net}/geo`));
+  // Every address over 100 DASH and its quantum exposure (the crawler's rich.rs), for the unlisted /quantum page.
+  await putIfServed(`v1/${net}/quantum.json`, () => get(`${net}/quantum`));
   // The latest registration changes (see the crawler's collector.rs).
   if (changes) await put(`v1/${net}/changes.json`, changes);
   // Block hashes speed-test vantages check downloaded headers against.

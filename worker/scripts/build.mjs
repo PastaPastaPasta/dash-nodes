@@ -1,7 +1,7 @@
 // Copies the site (../web) into public/ for Workers static assets, with the headers the Rust server
 // sets on its own pages.
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { PAGE_HEADERS } from "../src/pages.js";
+import { headersFile } from "../src/pages.js";
 
 const out = new URL("../public/", import.meta.url);
 rmSync(out, { recursive: true, force: true });
@@ -10,25 +10,7 @@ iconSet();
 const sdk = evoSdk();
 // Every page's headers (src/pages.js; masternode pages get theirs from the Worker). Each specific block
 // detaches the default Cache-Control rather than adding a second one.
-writeFileSync(new URL("_headers", out), `/*
-${Object.entries(PAGE_HEADERS).map(([k, v]) => `  ${k}: ${v}`).join("\n")}
-
-/assets/vendor/*
-  ! Cache-Control
-  Cache-Control: public, max-age=86400
-
-/assets/vendor/${sdk}/*
-  ! Cache-Control
-  Cache-Control: public, max-age=31536000, immutable
-
-/assets/fonts/*
-  ! Cache-Control
-  Cache-Control: public, max-age=86400
-
-/assets/map/*
-  ! Cache-Control
-  Cache-Control: public, max-age=86400
-`);
+writeFileSync(new URL("_headers", out), headersFile(sdk));
 console.log("built public/");
 
 /**

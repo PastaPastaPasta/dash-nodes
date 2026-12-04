@@ -120,6 +120,22 @@ CREATE TABLE IF NOT EXISTS collateral_keys (
     height  INTEGER                          -- Hyphen's height when it answered
 ) WITHOUT ROWID;
 
+-- Every address holding more than 100 DASH, from Hyphen's balances (rich.rs), replaced every few hours.
+CREATE TABLE IF NOT EXISTS rich_addresses (
+    address    TEXT PRIMARY KEY,
+    balance    INTEGER NOT NULL,             -- duffs
+    total_sent INTEGER NOT NULL,
+    tx_count   INTEGER NOT NULL
+) WITHOUT ROWID;
+
+-- Whether an address's unspent outputs include one paying its bare public key, as of tx_count (rich.rs).
+CREATE TABLE IF NOT EXISTS address_scripts (
+    address  TEXT PRIMARY KEY,
+    tx_count INTEGER NOT NULL,
+    p2pk     INTEGER,                        -- NULL: its outputs couldn't be read to the end
+    checked  INTEGER NOT NULL
+) WITHOUT ROWID;
+
 -- Port-check results per masternode per UTC day (uptime).
 CREATE TABLE IF NOT EXISTS mn_daily (
     protx    TEXT NOT NULL,

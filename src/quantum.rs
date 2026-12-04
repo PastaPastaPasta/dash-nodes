@@ -36,9 +36,11 @@ const RECHECK: i64 = 6 * 3600;
 const STALE: i64 = 2 * RECHECK;
 const PER_ROUND: usize = 200;
 const RPC_CHUNK: usize = 200;
+/// The pause before each Hyphen request.
+const PACE: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Exposure {
+pub(crate) enum Exposure {
     Registration,
     Spent,
     P2pk,
@@ -48,7 +50,7 @@ enum Exposure {
 const EXPOSURES: [Exposure; 4] = [Exposure::Registration, Exposure::Spent, Exposure::P2pk, Exposure::KeyReuse];
 
 impl Exposure {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Exposure::Registration => "registration",
             Exposure::Spent => "spent",
@@ -59,18 +61,18 @@ impl Exposure {
 }
 
 #[derive(Clone, Debug, Default)]
-struct Collateral {
-    protx: String,
-    evo: bool,
+pub(crate) struct Collateral {
+    pub(crate) protx: String,
+    pub(crate) evo: bool,
     /// `txid-index`.
     outpoint: Option<String>,
-    address: Option<String>,
+    pub(crate) address: Option<String>,
     /// gettxout's `scriptPubKey.type`.
     script_type: Option<String>,
     registered: Option<i64>,
     /// Owner and voting addresses (several, comma-separated, for a shared masternode).
     keys: Vec<String>,
-    removed: bool,
+    pub(crate) removed: bool,
 }
 
 impl Collateral {
@@ -104,11 +106,11 @@ impl Answer {
 }
 
 /// What the verdicts are worked out from.
-struct Loaded {
-    rows: Vec<Collateral>,
+pub(crate) struct Loaded {
+    pub(crate) rows: Vec<Collateral>,
     answers: HashMap<String, Answer>,
     /// Owner and voting addresses masternodes have since replaced (`mn_changes`).
-    past_keys: Vec<String>,
+    pub(crate) past_keys: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -131,13 +133,13 @@ impl Verdict {
 }
 
 /// Addresses whose key some registration signed with, and those that are some masternode's owner or voting key.
-struct Seen<'a> {
-    signed: HashSet<&'a str>,
-    roles: HashSet<&'a str>,
+pub(crate) struct Seen<'a> {
+    pub(crate) signed: HashSet<&'a str>,
+    pub(crate) roles: HashSet<&'a str>,
 }
 
 impl<'a> Seen<'a> {
-    fn of(rows: &'a [Collateral], past_keys: &'a [String]) -> Self {
+    pub(crate) fn of(rows: &'a [Collateral], past_keys: &'a [String]) -> Self {
         Seen {
             signed: rows.iter().filter(|r| r.external() == Some(true)).filter_map(|r| r.address.as_deref()).collect(),
             roles: rows
@@ -240,7 +242,7 @@ fn load_where(c: &Connection, filter: &str, params: impl rusqlite::Params) -> ru
     Ok(Loaded { rows, answers, past_keys })
 }
 
-fn load(c: &Connection) -> rusqlite::Result<Loaded> {
+pub(crate) fn load(c: &Connection) -> rusqlite::Result<Loaded> {
     load_where(c, "1", [])
 }
 
@@ -336,12 +338,63 @@ pub fn summary(c: &Connection) -> rusqlite::Result<Value> {
     Ok(out)
 }
 
-pub async fn run(ctx: Arc<NetCtx>) {
-    let client = reqwest::Client::builder()
+/// Asks Hyphen, telling an answer about one address (skip it) from Hyphen being down or limiting us (stop the round).
+pub(crate) struct Hyphen<'a> {
+    ctx: &'a NetCtx,
+    client: &'a reqwest::Client,
+    unreachable: u32,
+}
+
+impl<'a> Hyphen<'a> {
+    pub(crate) fn new(ctx: &'a NetCtx, client: &'a reqwest::Client) -> Self {
+        Hyphen { ctx, client, unreachable: 0 }
+    }
+
+    /// `Ok(None)`: no usable answer for this path, go on with the next. `Err`: stop the round. Paces requests.
+    pub(crate) async fn get(&mut self, path: &str) -> Result<Option<Value>> {
+        tokio::time::sleep(PACE).await;
+        let net = self.ctx.net.name();
+        // A request that times out may be this one alone; a few in a row, Hyphen itself.
+        let resp = match self.client.get(format!("{}{path}", self.ctx.net.hyphen_api())).send().await {
+            Ok(r) => {
+                self.unreachable = 0;
+                r
+            }
+            Err(e) if self.unreachable < 2 => {
+                self.unreachable += 1;
+                tracing::debug!(net, "hyphen {path}: {e:#}");
+                return Ok(None);
+            }
+            Err(e) => return Err(e).context("hyphen"),
+        };
+        let status = resp.status();
+        if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+            bail!("hyphen: HTTP {status}");
+        }
+        if !status.is_success() {
+            tracing::debug!(net, "hyphen {path}: HTTP {status}");
+            return Ok(None);
+        }
+        match resp.json::<Value>().await {
+            Ok(v) => Ok(Some(v)),
+            Err(e) => {
+                tracing::debug!(net, "hyphen {path}: {e:#}");
+                Ok(None)
+            }
+        }
+    }
+}
+
+pub(crate) fn client() -> reqwest::Client {
+    reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
         .user_agent("dash-nodes (radar.dashhq.org)")
         .build()
-        .expect("http client");
+        .expect("http client")
+}
+
+pub async fn run(ctx: Arc<NetCtx>) {
+    let client = client();
     loop {
         while !ctx.mn_loaded.load(std::sync::atomic::Ordering::Acquire) {
             tokio::time::sleep(Duration::from_secs(10)).await;
@@ -349,8 +402,14 @@ pub async fn run(ctx: Arc<NetCtx>) {
         if let Err(e) = fill_collateral(&ctx).await {
             tracing::warn!(net = ctx.net.name(), "collateral scripts: {e:#}");
         }
-        if let Err(e) = check_spent(&ctx, &client).await {
-            tracing::warn!(net = ctx.net.name(), "collateral spends: {e:#}");
+        // Hyphen down or limiting us: leave the large addresses for the next round.
+        match check_spent(&ctx, &client).await {
+            Err(e) => tracing::warn!(net = ctx.net.name(), "collateral spends: {e:#}"),
+            Ok(()) => {
+                if let Err(e) = crate::rich::round(&ctx, &client).await {
+                    tracing::warn!(net = ctx.net.name(), "large addresses: {e:#}");
+                }
+            }
         }
         tokio::time::sleep(ROUND).await;
     }
@@ -460,33 +519,10 @@ async fn check_spent(ctx: &NetCtx, client: &reqwest::Client) -> Result<()> {
             Ok(due.into_iter().take(PER_ROUND).map(|(_, a)| a.to_owned()).collect())
         })
         .await?;
-    let base = ctx.net.hyphen_api();
-    let mut unreachable = 0;
+    let mut hyphen = Hyphen::new(ctx, client);
     for address in due {
-        // A request that times out may be this address alone; a few in a row, Hyphen itself.
-        let resp = match client.get(format!("{base}/address/{address}")).send().await {
-            Ok(r) => {
-                unreachable = 0;
-                r
-            }
-            Err(e) if unreachable < 2 => {
-                unreachable += 1;
-                tracing::debug!(net = ctx.net.name(), "hyphen {address}: {e:#}");
-                continue;
-            }
-            Err(e) => return Err(e).context("hyphen"),
-        };
-        let status = resp.status();
-        // Down or limiting us: try again next round. An answer about this address alone: skip it.
-        if status.is_server_error() || status == reqwest::StatusCode::TOO_MANY_REQUESTS {
-            bail!("hyphen: HTTP {status}");
-        }
-        let answer = if status.is_success() {
-            resp.json::<Value>().await.map_err(anyhow::Error::from).and_then(|v| parse_hyphen(&address, &v))
-        } else {
-            Err(anyhow!("HTTP {status}"))
-        };
-        let answer = match answer {
+        let Some(v) = hyphen.get(&format!("/address/{address}")).await? else { continue };
+        let answer = match parse_hyphen(&address, &v) {
             Ok(a) => a,
             Err(e) => {
                 tracing::debug!(net = ctx.net.name(), "hyphen {address}: {e:#}");
@@ -504,7 +540,6 @@ async fn check_spent(ctx: &NetCtx, client: &reqwest::Client) -> Result<()> {
                 Ok(())
             })
             .await?;
-        tokio::time::sleep(Duration::from_secs(1)).await;
     }
     Ok(())
 }
