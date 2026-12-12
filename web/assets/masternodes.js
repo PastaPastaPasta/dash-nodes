@@ -1,6 +1,6 @@
 import { api, chrome, currentNet, el, fmt, pct, href, countryName, flag, shortHash, badge, ago, nodeStatus, registration, poseBadge, uptimeKind, evoPill, everyVisible, amount,
   MN_FILTERS, mnFilters, mnMatches, dropUnavailableDkg, rememberParams, filterQuery, filterControls, blocksAgo, behind, listTip, credits, inAbout, blocks } from "./common.js";
-import { watched, watchButton, watchLink, setupAddNodes, withPlatform } from "./watchlist.js";
+import { watched, watchButton, watchLink, setupAddNodes, setupEditNodes, withPlatform } from "./watchlist.js";
 
 chrome("masternodes", { ownScroll: true });
 const net = currentNet();
@@ -52,9 +52,9 @@ function filterLink(name, value, content) {
 
 const COLUMNS = [
   { key: "protx", label: "ProTx", get: (m) => m.protx,
-    cell: (m) => el("td", {}, watchButton(m.protx), el("a", { class: "mono", href: href(`/mn/${m.protx}`), text: shortHash(m.protx) }), " ",
+    cell: (m) => el("td", {}, el("a", { class: "mono", href: href(`/mn/${m.protx}`), text: shortHash(m.protx) }), " ",
       m.type === "Evo" ? filterLink("type", m.type, evoPill(m)) : null,
-      mine ? el("small", { class: "under mono", text: m.service || "–" }) : null) },
+      mine ? el("small", { class: "under mono", text: m.service || "–" }) : watchButton(m.protx)) },
   { key: "service", label: "Address", get: (m) => m.service || "", cell: (m) => el("td", { class: "mono", text: m.service || "–" }) },
   { key: "country", label: "Country", get: (m) => countryName(m.country),
     cell: (m) => el("td", { title: countryName(m.country) }, m.country ? filterLink("country", m.country, `${flag(m.country)} ${m.country}`) : "–") },
@@ -147,10 +147,10 @@ function render() {
     text: c.label,
   })));
   const pageRows = list.slice(state.page * PAGE, (state.page + 1) * PAGE);
-  const emptyText = mine ? (watched.size ? "No watched nodes are currently registered." : "Use Add nodes or star a masternode to see it here.")
+  const emptyText = mine ? (watched.size ? "No watched nodes are currently registered." : "Choose Watch on a node or use Add nodes to paste a list.")
     : rows.length ? "No masternode matches these filters." : "No masternode list yet.";
   document.getElementById("cards").replaceChildren(...(pageRows.length ? pageRows.map(cardFor) : [el("li", { class: "empty", text: emptyText })]));
-  document.getElementById("table").replaceChildren(el("thead", {}, head), el("tbody", {}, ...(pageRows.length
+  document.getElementById("table").replaceChildren(el("thead", { hidden: mine && !list.length }, head), el("tbody", {}, ...(pageRows.length
     ? pageRows.map((m) => el("tr", {}, ...cols.map((c) => c.cell(m))))
     : [el("tr", {}, el("td", { colspan: cols.length, class: "empty", text: emptyText }))])));
   document.getElementById("pager").replaceChildren(
@@ -168,13 +168,19 @@ function render() {
 }
 
 function renderSummary(list) {
+  document.getElementById("edit-nodes").disabled = !watched.size;
+  document.getElementById("csv").disabled = !list.length;
+  document.getElementById("filters").hidden = !list.length;
+  document.getElementById("pager").hidden = list.length <= PAGE;
   const present = new Set(list.map((node) => node.protx));
   const missing = [...watched].filter((id) => !present.has(id));
   const reachable = list.filter((node) => node.reachable).length;
   const banned = list.filter((node) => node.status === "pose_banned").length;
-  document.getElementById("lede").textContent = `${fmt(reachable)} of ${fmt(list.length)} registered nodes reachable · ${fmt(banned)} PoSe-banned`;
+  document.getElementById("lede").textContent = list.length
+    ? `${fmt(reachable)} of ${fmt(list.length)} registered nodes reachable · ${fmt(banned)} PoSe-banned`
+    : "Track masternodes and evonodes together.";
   document.getElementById("missing-nodes").replaceChildren(...missing.map((id) =>
-    el("div", { class: "banner" }, watchButton(id), el("a", { href: href(`/mn/${id}`), text: shortHash(id) }), " is missing from the latest list.")));
+    el("div", { class: "banner" }, el("a", { href: href(`/mn/${id}`), text: shortHash(id) }), " is missing from the latest list.")));
 }
 
 /** Next or previous page, starting from its first row (the pager sits below the last). */
@@ -189,7 +195,7 @@ function turn(by) {
 function cardFor(m) {
   const [k, l] = nodeStatus(m);
   const paid = !m.last_paid_height ? "never paid" : tip ? `paid ${blocksAgo(tip, m.last_paid_height)}` : `paid at block ${fmt(m.last_paid_height)}`;
-  return el("li", {}, watchButton(m.protx), el("a", { class: "mn-card", href: href(`/mn/${m.protx}`) },
+  return el("li", {}, mine ? null : watchButton(m.protx), el("a", { class: "mn-card", href: href(`/mn/${m.protx}`) },
     el("div", { class: "mn-card-top" }, badge(k, l), poseBadge(m), m.type === "Evo" ? el("span", { class: "pill evo", text: "Evo" }) : null,
       el("span", { class: "mn-card-version", text: mine ? `Core ${m.version || "–"}` : m.version || "–" })),
     el("div", { class: "mono mn-card-addr", text: m.service || shortHash(m.protx) }),
@@ -326,12 +332,17 @@ async function main() {
     document.querySelector("h1").textContent = "My nodes";
     document.title = "DashHQ Radar: My nodes";
     document.getElementById("lede").textContent = "Loading your nodes…";
-    document.getElementById("to-map").remove();
+    const edit = document.getElementById("edit-nodes");
+    edit.hidden = false;
+    edit.after(document.getElementById("csv"));
+    document.querySelector(".page-head .actions").remove();
+    setupEditNodes(() => rows);
     link.setAttribute("aria-current", "page");
     document.addEventListener("watchchange", () => { if (initialized) render(); });
     everyVisible(refresh, 60_000);
   }
-  document.getElementById("watch-bar").prepend(el("a", { class: "btn", href: href("/masternodes"), text: "All nodes", "aria-current": mine ? null : "page" }), link);
+  document.getElementById("watch-bar").prepend(el("nav", { class: "seg", "aria-label": "Node lists" },
+    el("a", { class: "btn", href: href("/masternodes"), text: "All nodes", "aria-current": mine ? null : "page" }), link));
   setupAddNodes(() => rows, mine);
   document.getElementById("csv").addEventListener("click", csv);
   const loading = "Loading the masternode list…";

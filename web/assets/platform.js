@@ -167,8 +167,9 @@ function renderEpochs() {
 
 const SHOW = [["all", "All"], ["proposed", "Proposed this epoch"], ["idle", "Not in a validator set"], ["pending", "Upgraded, vote not counted"]];
 const COLUMNS = [
-  { key: "protx", label: "Evonode", get: (e) => e.protx, cell: (e) => el("td", {}, watchButton(e.protx), mnLink(e.protx), e.status !== "enabled" ? [" ", badge("serious", "PoSe-banned")] : null,
-    e.service ? el("small", { class: "under mono", text: noPort(e.service) }) : null) },
+  { key: "protx", label: "Evonode", get: (e) => e.protx, cell: (e) => el("td", {}, el("div", { class: "evo-identity" },
+    el("div", {}, mnLink(e.protx), e.status !== "enabled" ? [" ", badge("serious", "PoSe-banned")] : null,
+      e.service ? el("small", { class: "under mono", text: noPort(e.service) }) : null), watchButton(e.protx))) },
   { key: "epoch_blocks", label: "Blocks this epoch", r: true, get: (e) => e.epoch_blocks, cell: (e) => el("td", { class: "r", text: fmt(e.epoch_blocks) }) },
   { key: "last_epoch", label: "Last epoch", r: true, get: (e) => e.last_epoch,
     cell: (e) => el("td", { class: "r" }, amount(e.last_epoch), el("small", { class: "under", text: `${fmt(e.last_blocks)} blocks` })) },

@@ -7,10 +7,32 @@ const rows = [{ protx: first }, { protx: second }];
 globalThis.location = { search: "" };
 globalThis.localStorage = { getItem: (key) => key === "watchlist:mainnet" ? JSON.stringify([first, first, "bad"]) : null };
 globalThis.addEventListener = () => {};
-const { watched, parseNodes, withPlatform } = await import("../../web/assets/watchlist.js");
+const { watched, watchButton, parseNodes, withPlatform } = await import("../../web/assets/watchlist.js");
 
 test("only valid, unique ProTx hashes from the current network are watched", () => {
   assert.deepEqual(watched, new Set([first]));
+});
+
+test("watch controls label saved and unsaved nodes without relying on icons", (context) => {
+  context.after(() => { delete globalThis.document; });
+  globalThis.document = {
+    createElement: () => ({
+      dataset: {},
+      addEventListener() {},
+      setAttribute(name, value) {
+        if (name === "data-watch") this.dataset.watch = value;
+        else this[name] = value;
+      },
+    }),
+  };
+  for (const full of [false, true]) {
+    const saved = watchButton(first, full);
+    const other = watchButton(second, full);
+    assert.equal(saved.textContent, "Watching");
+    assert.equal(saved["aria-pressed"], "true");
+    assert.equal(other.textContent, "Watch");
+    assert.equal(other["aria-pressed"], "false");
+  }
 });
 
 test("bulk add accepts Radar links and hashes, ignoring case and duplicates", () => {
