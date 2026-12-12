@@ -20,7 +20,8 @@ export function withPlatform(rows, platform) {
   return rows.map((node) => {
     const evo = evos.get(node.protx);
     if (!evo) return node;
-    return { ...node, platform: { ...evo, in_sets: platform.schedule ? !!evo.next : null } };
+    const last_blocks = platform.epochs?.length ? evo.last_blocks : null;
+    return { ...node, platform: { ...evo, last_blocks, in_sets: platform.schedule ? !!evo.next : null } };
   });
 }
 

@@ -2264,10 +2264,12 @@ pub fn network_json(c: &Connection, view: &View, net: Network) -> Result<Value> 
         supports: Option<i64>,
         next_epoch: Option<i64>,
         registered: Option<i64>,
+        dapi: Option<String>,
     }
     let evonodes: Vec<Evo> = query_all(
         c,
-        "SELECT m.protx, m.service, m.pose_ban_height, s.drive, s.drive_protocol_latest, s.drive_protocol_next, b.time
+        "SELECT m.protx, m.service, m.pose_ban_height, s.drive, s.drive_protocol_latest, s.drive_protocol_next, b.time,
+                CASE WHEN s.node_protx IS NULL OR s.node_protx = m.protx THEN s.dapi END
          FROM masternodes m LEFT JOIN platform_status s ON s.protx = m.protx AND s.ts > ?1
          LEFT JOIN blocks b ON b.height = m.registered_height
          WHERE m.type = 'Evo' AND m.removed IS NULL ORDER BY m.protx",
@@ -2281,6 +2283,7 @@ pub fn network_json(c: &Connection, view: &View, net: Network) -> Result<Value> 
                 supports: r.get(4)?,
                 next_epoch: r.get(5)?,
                 registered: r.get(6)?,
+                dapi: r.get(7)?,
             })
         },
     )?;
@@ -2291,7 +2294,8 @@ pub fn network_json(c: &Connection, view: &View, net: Network) -> Result<Value> 
             let p = &e.protx;
             let pace = b.pace(p, e.registered);
             json!({
-                "protx": p, "service": e.service, "status": crate::collector::pose_status(e.ban), "drive": e.drive,
+                "protx": p, "service": e.service, "status": crate::collector::pose_status(e.ban),
+                "drive": e.drive, "dapi": e.dapi,
                 "supports": e.supports, "vote": b.votes.get(p),
                 "epoch_blocks": b.epoch_blocks.get(p).copied().unwrap_or(0),
                 "last_blocks": b.last.get(p).map_or(0, |x| x.0), "last_epoch": b.last.get(p).map_or(0, |x| x.1),
@@ -3430,6 +3434,32 @@ mod tests {
         assert_eq!((u["monthly"].as_i64(), u["monthly_basis_days"].as_f64()), (Some(0), Some(54.0)));
         assert_eq!(u["monthly_since"], Value::Null);
         assert_eq!(u["d30_percentile"], json!(0.0));
+    }
+
+    #[test]
+    fn evonodes_report_recent_dapi_versions_and_last_epoch_blocks() {
+        let c = scratch_db("evonode-versions");
+        let now = db::now();
+        let stale = now - DAY;
+        c.execute_batch(&format!(
+            "INSERT INTO masternodes (protx, type, first_seen, updated) VALUES
+                ('a', 'Evo', 0, 0), ('b', 'Evo', 0, 0), ('c', 'Evo', 0, 0);
+             INSERT INTO platform_status (protx, ts, node_protx, dapi, drive) VALUES
+                ('a', {now}, 'a', '5.1.1', '5.1.0'), ('b', {stale}, 'b', '5.0.0', NULL),
+                ('c', {now}, 'a', '5.1.1', NULL);
+             INSERT INTO platform_epochs VALUES (86, 100, {stale}, 0, 0, 10, 0, 0, 0, 14, 1);
+             INSERT INTO platform_payouts VALUES (86, 'a', 7, 500000000000);
+             INSERT INTO meta VALUES ('platform_now', '{{\"epoch\": 87, \"start\": {now}}}');"
+        ))
+        .unwrap();
+        let doc = network_json(&c, &View { schedule: None, board: None }, Network::Mainnet).unwrap();
+        let rows = &doc["evonodes"];
+        assert_eq!(rows[0]["dapi"], "5.1.1");
+        assert_eq!(rows[0]["drive"], "5.1.0");
+        assert_eq!(rows[0]["last_blocks"], 7);
+        assert_eq!(rows[1]["last_blocks"], 0);
+        assert_eq!(rows[1]["dapi"], Value::Null);
+        assert_eq!(rows[2]["dapi"], Value::Null);
     }
 
     #[test]
