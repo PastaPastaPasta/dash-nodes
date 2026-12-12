@@ -177,8 +177,10 @@
         blocks_spread, credits_spread}</code>, the spreads as <code>{p10, p50, p90, min, max}</code> over the evonodes that proposed.
         <code>schedule</code>: who proposes next, from validator sets sampled every 90 seconds (<code>{ts, height, epoch, block_secs,
         next: [{protx, slots, eta}]}</code>, an estimate; <code>null</code> when none could be read for 5 minutes). <code>evonodes</code>: every registered evonode as
-        <code>{protx, service, status, drive, supports, vote, epoch_blocks, last_blocks, last_epoch, d30, monthly, monthly_since, balance, next}</code>
-        (<code>supports</code> is the newest protocol its Drive supports; <code>monthly</code> is as on its masternode page: the
+        <code>{protx, service, status, drive, dapi, supports, vote, epoch_blocks, last_blocks, last_epoch, d30, monthly, monthly_since, balance, next}</code>
+        (<code>drive</code> and <code>dapi</code> are software versions from the latest check within a day, or <code>null</code>;
+        <code>last_blocks</code> counts blocks proposed in the last finalized epoch; <code>supports</code> is the newest protocol
+        its Drive supports; <code>monthly</code> is as on its masternode page: the
         last six epochs' pace, or for an evonode registered since they started its own pace from <code>monthly_since</code>, and
         <code>null</code> before its first finished epoch; <code>balance</code> its masternode identity's credits).</p>
       <pre class="code">curl https://radar.dashhq.org/api/v1/mainnet/platform | jq '.upgrade'</pre>

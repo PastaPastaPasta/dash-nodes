@@ -25,10 +25,11 @@ test("one unknown or partial hash rejects the entire batch", () => {
 });
 
 test("Platform refresh updates only the matching node and distinguishes a missing schedule", () => {
-  const evo = { protx: second, balance: 42, next: null };
-  const platform = { now: {}, evonodes: [evo] };
+  const evo = { protx: second, balance: 42, next: null, drive: "5.1.0", dapi: "5.1.1", last_blocks: 0, epoch_blocks: 8 };
+  const platform = { now: {}, epochs: [{ epoch: 86 }], evonodes: [evo] };
   assert.deepEqual(withPlatform(rows, platform), [rows[0], { ...rows[1], platform: { ...evo, in_sets: null } }]);
   assert.equal(withPlatform(rows, { ...platform, schedule: {} })[1].platform.in_sets, false);
+  assert.equal(withPlatform(rows, { ...platform, epochs: [] })[1].platform.last_blocks, null);
   assert.equal(withPlatform(rows, { now: null }), rows);
   assert.equal(withPlatform(rows, null), rows);
 });

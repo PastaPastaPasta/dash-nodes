@@ -61,9 +61,8 @@ const COLUMNS = [
   { key: "as_org", label: "Hosting", get: (m) => m.as_org || "",
     cell: (m) => el("td", { title: m.asn ? `AS${m.asn} ${m.as_org || ""}` : "", style: { maxWidth: "180px", overflow: "hidden", textOverflow: "ellipsis" } },
       m.as_org ? filterLink("host", m.as_org, m.as_org) : "–") },
-  { key: "version", label: "Version", get: (m) => m.version || "",
-    cell: (m) => el("td", { title: m.user_agent || "" }, m.version ? filterLink("version", m.version, m.version) : "–",
-      mine && m.platform?.drive ? el("small", { class: "under", text: `Drive ${m.platform.drive}` }) : null) },
+  { key: "version", label: mine ? "Core" : "Version", get: (m) => m.version || "",
+    cell: (m) => el("td", { title: m.user_agent || "" }, m.version ? filterLink("version", m.version, m.version) : "–") },
   { key: "protocol", label: "Protocol", r: true, get: (m) => m.protocol ?? -1, cell: (m) => el("td", { class: "r", text: m.protocol ?? "–" }) },
   { key: "state", label: "Status", get: (m) => `${nodeStatus(m)[1]} ${registration(m)}`,
     cell: (m) => {
@@ -94,10 +93,19 @@ const COLUMNS = [
       : m.platform?.in_sets === false ? "Not in a validator set that takes turns now" : "Unknown: the validator sets haven't been read lately" },
       m.platform?.next ? inAbout(m.platform.next) : m.platform && m.platform.in_sets == null ? "unknown" : "–") },
 ];
-const watchColumns = ["protx", "state", "version", "pose_penalty", "uptime_7d", "uptime_30d", "last_paid_height", "platform_d30", "platform_next"]
-  .map((key) => COLUMNS.find((column) => column.key === key));
-watchColumns.push({ key: "balance", label: "Claimable", r: true, get: (node) => node.platform?.balance ?? -1,
-  cell: (node) => el("td", { class: "r", text: amount(node.platform?.balance) }) });
+const column = (key) => COLUMNS.find((item) => item.key === key);
+const watchColumns = [
+  column("protx"), column("state"), column("version"),
+  { key: "dapi", label: "DAPI", get: (node) => node.platform?.dapi || "",
+    cell: (node) => el("td", {}, node.platform?.dapi || "–",
+      node.platform?.drive ? el("small", { class: "under", text: `Drive ${node.platform.drive}` }) : null) },
+  column("pose_penalty"), column("uptime_7d"), column("uptime_30d"), column("last_paid_height"), column("platform_d30"),
+  { key: "last_blocks", label: "Last epoch", r: true, get: (node) => node.platform?.last_blocks ?? "",
+    cell: (node) => el("td", { class: "r", text: node.platform?.last_blocks == null ? "–" : blocks(node.platform.last_blocks) }) },
+  column("platform_next"),
+  { key: "balance", label: "Claimable", r: true, get: (node) => node.platform?.balance ?? -1,
+    cell: (node) => el("td", { class: "r", text: amount(node.platform?.balance) }) },
+];
 const columns = () => mine ? watchColumns : COLUMNS.filter((c) => !c.evo || state.type === "Evo");
 
 /** A cell with a value and, under it, the same in the other unit (time or blocks). */
@@ -183,8 +191,9 @@ function cardFor(m) {
   const paid = !m.last_paid_height ? "never paid" : tip ? `paid ${blocksAgo(tip, m.last_paid_height)}` : `paid at block ${fmt(m.last_paid_height)}`;
   return el("li", {}, watchButton(m.protx), el("a", { class: "mn-card", href: href(`/mn/${m.protx}`) },
     el("div", { class: "mn-card-top" }, badge(k, l), poseBadge(m), m.type === "Evo" ? el("span", { class: "pill evo", text: "Evo" }) : null,
-      el("span", { class: "mn-card-version", text: m.version || "–" })),
+      el("span", { class: "mn-card-version", text: mine ? `Core ${m.version || "–"}` : m.version || "–" })),
     el("div", { class: "mono mn-card-addr", text: m.service || shortHash(m.protx) }),
+    mine && m.type === "Evo" ? el("div", { class: "mn-card-sub", text: `DAPI ${m.platform?.dapi || "–"} · Drive ${m.platform?.drive || "–"}` }) : null,
     el("div", { class: "mn-card-sub" },
       [m.country ? `${flag(m.country)} ${m.country}` : null, m.as_org, m.uptime_7d != null ? `${uptimePct(m.uptime_7d)} up 7d` : null]
         .filter(Boolean).join(" · ")),
@@ -193,8 +202,8 @@ function cardFor(m) {
     mine ? el("div", { class: "mn-card-sub", text: `PoSe ${m.pose_penalty ?? "–"} · 30d uptime ${m.uptime_30d == null ? "–" : uptimePct(m.uptime_30d)}` }) : null,
     m.platform ? el("div", { class: "mn-card-sub", text: `Platform: ${credits(m.platform.d30, 2)} in 30 days` +
       (m.platform.next ? `, next block ${inAbout(m.platform.next)}` : "") }) : null,
-    mine && m.platform ? el("div", { class: "mn-card-sub", text: `${blocks(m.platform.epoch_blocks)} this epoch · ${amount(m.platform.balance)} claimable` +
-      (m.platform.drive ? ` · Drive ${m.platform.drive}` : "") }) : null));
+    mine && m.platform ? el("div", { class: "mn-card-sub", text: `${blocks(m.platform.epoch_blocks)} this epoch · ${blocks(m.platform.last_blocks)} last epoch` }) : null,
+    mine && m.platform ? el("div", { class: "mn-card-sub", text: `${amount(m.platform.balance)} claimable` }) : null));
 }
 
 function sortBy(key) {
@@ -256,9 +265,11 @@ function csv() {
   const platform = { platform_d30_credits: "d30", platform_last_epoch_credits: "last_epoch", platform_epoch_blocks: "epoch_blocks", platform_next_block: "next" };
   const value = (m, c) => (c === "dkg_readiness" ? m.dkg_readiness?.overall : c in platform ? m.platform?.[platform[c]] : m[c]);
   if (mine) {
-    cols.push("platform_balance_credits", "drive");
+    cols.push("platform_balance_credits", "drive", "dapi", "platform_last_blocks");
     platform.platform_balance_credits = "balance";
     platform.drive = "drive";
+    platform.dapi = "dapi";
+    platform.platform_last_blocks = "last_blocks";
   }
   const text = [cols.join(","), ...filtered().map((m) => cols.map((c) => esc(value(m, c))).join(","))].join("\n");
   const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/csv" })), download: `dash-${net}-masternodes.csv` });
