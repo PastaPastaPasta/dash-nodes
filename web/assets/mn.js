@@ -2,6 +2,7 @@ import { api, chrome, currentNet, NETWORKS, el, fmt, pct, href, countryName, fla
   changeText, changeKind, DKG_CHECKS, DKG_OVERALL, blockSpan, blocks, blocksIn, behind, heightWhen, credits, amount, inAbout, toDash, labelled, kv, lastSpan, duration } from "./common.js";
 import { svg, sized, axisScale, valueAxis, epochAxis } from "./charts.js";
 import { uptimeTile, rank30Note, earnedRows, monthlyRow, missedTurns } from "./history.js";
+import { watchButton, watchLink } from "./watchlist.js";
 
 chrome("masternodes");
 const net = currentNet();
@@ -85,6 +86,7 @@ async function main() {
   const banned = m.removed ? null : poseBadge(m);
   root.querySelector("h1").replaceChildren(...[m.type === "Evo" ? "Evonode " : "Masternode ", badge(sk, sl), banned && " ", banned].filter(Boolean));
   document.getElementById("lede").textContent = m.protx;
+  root.querySelector(".page-head").append(el("div", { class: "actions" }, watchButton(m.protx, true), watchLink()));
 
   const ps = m.payments_summary;
   // The payments index's top, or this node's last payment if the index has fallen behind the list.

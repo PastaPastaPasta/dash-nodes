@@ -41,6 +41,10 @@ mnowatch.org/user-agents and the old dashninja.pl:
   key. The list is Hyphen's balances snapshot, read every 6 hours; never-spent addresses' outputs are checked for
   bare public keys a few hundred per round, and again when their transaction count changes. API:
   `/api/v1/{net}/quantum`.
+- **My nodes** (`/masternodes?watch=1`): star nodes on the masternode list, Platform table or node page,
+  or paste Radar links or ProTx hashes into **Add nodes**. The selection stays in this browser per site and
+  network. The open dashboard checks for new snapshots every minute while visible; the underlying data
+  still follows the crawler and Platform collectors' schedules.
 - **Platform rewards:** what each evonode earned per Platform epoch, worked out from Drive's own record of each
   finished epoch (from epoch 34 on mainnet) with Drive's integer arithmetic, plus its withdrawable balance, blocks
   this epoch, when its next turn to propose comes, missed turns, and the protocol upgrade vote (`src/rewards.rs`,

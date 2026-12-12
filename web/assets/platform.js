@@ -4,6 +4,7 @@ import { svg, sized, axisScale, valueAxis, epochAxis } from "./charts.js";
 import { upgradeView } from "./platform-upgrade.js";
 import { turnView, host } from "./platform-turn.js";
 import { monthlyCell, monthlySortKey } from "./history.js";
+import { watchButton, watchLink } from "./watchlist.js";
 
 chrome("platform");
 const net = currentNet();
@@ -166,7 +167,7 @@ function renderEpochs() {
 
 const SHOW = [["all", "All"], ["proposed", "Proposed this epoch"], ["idle", "Not in a validator set"], ["pending", "Upgraded, vote not counted"]];
 const COLUMNS = [
-  { key: "protx", label: "Evonode", get: (e) => e.protx, cell: (e) => el("td", {}, mnLink(e.protx), e.status !== "enabled" ? [" ", badge("serious", "PoSe-banned")] : null,
+  { key: "protx", label: "Evonode", get: (e) => e.protx, cell: (e) => el("td", {}, watchButton(e.protx), mnLink(e.protx), e.status !== "enabled" ? [" ", badge("serious", "PoSe-banned")] : null,
     e.service ? el("small", { class: "under mono", text: noPort(e.service) }) : null) },
   { key: "epoch_blocks", label: "Blocks this epoch", r: true, get: (e) => e.epoch_blocks, cell: (e) => el("td", { class: "r", text: fmt(e.epoch_blocks) }) },
   { key: "last_epoch", label: "Last epoch", r: true, get: (e) => e.last_epoch,
@@ -229,7 +230,7 @@ function renderAll() {
   };
   const show = SHOW.filter(([k]) => (k !== "pending" || (v != null && doc.upgrade.phase === "voting")) && (k !== "idle" || doc.schedule));
   $("all-filters").replaceChildren(searchBox(state, () => { state.page = 0; render(); }, "ProTx, IP or Drive version", "Search evonodes"),
-    segmented(show, state.show, (k) => { state.show = k; state.page = 0; render(); }, "Show"));
+    segmented(show, state.show, (k) => { state.show = k; state.page = 0; render(); }, "Show"), watchLink());
   render();
   $("all").hidden = false;
 }

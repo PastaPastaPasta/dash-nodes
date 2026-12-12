@@ -1,14 +1,17 @@
-import { api, chrome, currentNet, el, fmt, pct, href, countryName, flag, shortHash, badge, ago, nodeStatus, registration, poseBadge, uptimeKind, evoPill,
+import { api, chrome, currentNet, el, fmt, pct, href, countryName, flag, shortHash, badge, ago, nodeStatus, registration, poseBadge, uptimeKind, evoPill, everyVisible, amount,
   MN_FILTERS, mnFilters, mnMatches, dropUnavailableDkg, rememberParams, filterQuery, filterControls, blocksAgo, behind, listTip, credits, inAbout, blocks } from "./common.js";
+import { watched, watchButton, watchLink, setupAddNodes, withPlatform } from "./watchlist.js";
 
 chrome("masternodes", { ownScroll: true });
 const net = currentNet();
 const PAGE = 100;
 
 const params = new URLSearchParams(location.search);
+const mine = params.get("watch") === "1";
+const defaultSort = mine ? "protx" : "registered_height";
 const state = {
-  ...mnFilters(params),
-  sort: params.get("sort") || "registered_height",
+  ...mnFilters(mine ? new URLSearchParams() : params),
+  sort: params.get("sort") || defaultSort,
   dir: params.get("dir") === "desc" ? -1 : 1,
   page: Math.max(0, (parseInt(params.get("page"), 10) || 1) - 1),
 };
@@ -35,6 +38,7 @@ function uptimeBadge(u) {
  * applies it in place; the href carries the same filters, so a new tab gets the same list.
  */
 function filterLink(name, value, content) {
+  if (mine) return content;
   return el("a", { class: "quiet", href: href(`/masternodes${filterQuery({ ...state, [name]: value })}`),
     onclick: (e) => {
       if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
@@ -48,8 +52,9 @@ function filterLink(name, value, content) {
 
 const COLUMNS = [
   { key: "protx", label: "ProTx", get: (m) => m.protx,
-    cell: (m) => el("td", {}, el("a", { class: "mono", href: href(`/mn/${m.protx}`), text: shortHash(m.protx) }), " ",
-      m.type === "Evo" ? filterLink("type", m.type, evoPill(m)) : null) },
+    cell: (m) => el("td", {}, watchButton(m.protx), el("a", { class: "mono", href: href(`/mn/${m.protx}`), text: shortHash(m.protx) }), " ",
+      m.type === "Evo" ? filterLink("type", m.type, evoPill(m)) : null,
+      mine ? el("small", { class: "under mono", text: m.service || "–" }) : null) },
   { key: "service", label: "Address", get: (m) => m.service || "", cell: (m) => el("td", { class: "mono", text: m.service || "–" }) },
   { key: "country", label: "Country", get: (m) => countryName(m.country),
     cell: (m) => el("td", { title: countryName(m.country) }, m.country ? filterLink("country", m.country, `${flag(m.country)} ${m.country}`) : "–") },
@@ -57,7 +62,8 @@ const COLUMNS = [
     cell: (m) => el("td", { title: m.asn ? `AS${m.asn} ${m.as_org || ""}` : "", style: { maxWidth: "180px", overflow: "hidden", textOverflow: "ellipsis" } },
       m.as_org ? filterLink("host", m.as_org, m.as_org) : "–") },
   { key: "version", label: "Version", get: (m) => m.version || "",
-    cell: (m) => el("td", { title: m.user_agent || "" }, m.version ? filterLink("version", m.version, m.version) : "–") },
+    cell: (m) => el("td", { title: m.user_agent || "" }, m.version ? filterLink("version", m.version, m.version) : "–",
+      mine && m.platform?.drive ? el("small", { class: "under", text: `Drive ${m.platform.drive}` }) : null) },
   { key: "protocol", label: "Protocol", r: true, get: (m) => m.protocol ?? -1, cell: (m) => el("td", { class: "r", text: m.protocol ?? "–" }) },
   { key: "state", label: "Status", get: (m) => `${nodeStatus(m)[1]} ${registration(m)}`,
     cell: (m) => {
@@ -88,8 +94,11 @@ const COLUMNS = [
       : m.platform?.in_sets === false ? "Not in a validator set that takes turns now" : "Unknown: the validator sets haven't been read lately" },
       m.platform?.next ? inAbout(m.platform.next) : m.platform && m.platform.in_sets == null ? "unknown" : "–") },
 ];
-/** The columns for the current filters: the Platform ones only for a list of evonodes. */
-const columns = () => COLUMNS.filter((c) => !c.evo || state.type === "Evo");
+const watchColumns = ["protx", "state", "version", "pose_penalty", "uptime_7d", "uptime_30d", "last_paid_height", "platform_d30", "platform_next"]
+  .map((key) => COLUMNS.find((column) => column.key === key));
+watchColumns.push({ key: "balance", label: "Claimable", r: true, get: (node) => node.platform?.balance ?? -1,
+  cell: (node) => el("td", { class: "r", text: amount(node.platform?.balance) }) });
+const columns = () => mine ? watchColumns : COLUMNS.filter((c) => !c.evo || state.type === "Evo");
 
 /** A cell with a value and, under it, the same in the other unit (time or blocks). */
 function blockCell(main, under, title) {
@@ -97,7 +106,7 @@ function blockCell(main, under, title) {
 }
 
 function filtered() {
-  const out = rows.filter((m) => mnMatches(m, state));
+  const out = rows.filter((m) => mine ? watched.has(m.protx) : mnMatches(m, state));
   const col = columns().find((c) => c.key === state.sort) || COLUMNS[0];
   // Rows without a value (no address, never crawled) go last whichever way the column sorts.
   out.sort((a, b) => {
@@ -110,15 +119,16 @@ function filtered() {
 
 function remember() {
   rememberParams(state, {
-    sort: state.sort === "registered_height" ? "" : state.sort,
+    sort: state.sort === defaultSort ? "" : state.sort,
     dir: state.dir < 0 ? "desc" : "",
     page: state.page ? String(state.page + 1) : "",
   });
-  document.getElementById("to-map").href = href(`/map${filterQuery(state)}`);
+  if (!mine) document.getElementById("to-map").href = href(`/map${filterQuery(state)}`);
 }
 
 function render() {
   const list = filtered();
+  if (mine) renderSummary(list);
   const pages = Math.max(1, Math.ceil(list.length / PAGE));
   state.page = Math.min(state.page, pages - 1);
   const cols = columns();
@@ -129,7 +139,8 @@ function render() {
     text: c.label,
   })));
   const pageRows = list.slice(state.page * PAGE, (state.page + 1) * PAGE);
-  const emptyText = rows.length ? "No masternode matches these filters." : "No masternode list yet.";
+  const emptyText = mine ? (watched.size ? "No watched nodes are currently registered." : "Use Add nodes or star a masternode to see it here.")
+    : rows.length ? "No masternode matches these filters." : "No masternode list yet.";
   document.getElementById("cards").replaceChildren(...(pageRows.length ? pageRows.map(cardFor) : [el("li", { class: "empty", text: emptyText })]));
   document.getElementById("table").replaceChildren(el("thead", {}, head), el("tbody", {}, ...(pageRows.length
     ? pageRows.map((m) => el("tr", {}, ...cols.map((c) => c.cell(m))))
@@ -138,12 +149,24 @@ function render() {
     el("button", { class: "btn", type: "button", disabled: state.page === 0, onclick: () => turn(-1), text: "Previous" }),
     el("span", { text: `Page ${state.page + 1} of ${pages}` }),
     el("button", { class: "btn", type: "button", disabled: state.page >= pages - 1, onclick: () => turn(1), text: "Next" }));
-  const active = MN_FILTERS.filter((k) => state[k]).length;
-  document.getElementById("match-count").textContent = active && rows.length
-    ? `${fmt(list.length)} matching ${list.length === 1 ? "masternode" : "masternodes"}` : "";
-  document.getElementById("filters-toggle").textContent = active ? `Filters and sort (${active} on)` : "Filters and sort";
+  if (!mine) {
+    const active = MN_FILTERS.filter((k) => state[k]).length;
+    document.getElementById("match-count").textContent = active && rows.length
+      ? `${fmt(list.length)} matching ${list.length === 1 ? "masternode" : "masternodes"}` : "";
+    document.getElementById("filters-toggle").textContent = active ? `Filters and sort (${active} on)` : "Filters and sort";
+  }
   // Without the list (it failed to load) the page was clamped to 1: keep the address for a reload.
   if (rows.length) remember();
+}
+
+function renderSummary(list) {
+  const present = new Set(list.map((node) => node.protx));
+  const missing = [...watched].filter((id) => !present.has(id));
+  const reachable = list.filter((node) => node.reachable).length;
+  const banned = list.filter((node) => node.status === "pose_banned").length;
+  document.getElementById("lede").textContent = `${fmt(reachable)} of ${fmt(list.length)} registered nodes reachable · ${fmt(banned)} PoSe-banned`;
+  document.getElementById("missing-nodes").replaceChildren(...missing.map((id) =>
+    el("div", { class: "banner" }, watchButton(id), el("a", { href: href(`/mn/${id}`), text: shortHash(id) }), " is missing from the latest list.")));
 }
 
 /** Next or previous page, starting from its first row (the pager sits below the last). */
@@ -158,7 +181,7 @@ function turn(by) {
 function cardFor(m) {
   const [k, l] = nodeStatus(m);
   const paid = !m.last_paid_height ? "never paid" : tip ? `paid ${blocksAgo(tip, m.last_paid_height)}` : `paid at block ${fmt(m.last_paid_height)}`;
-  return el("li", {}, el("a", { class: "mn-card", href: href(`/mn/${m.protx}`) },
+  return el("li", {}, watchButton(m.protx), el("a", { class: "mn-card", href: href(`/mn/${m.protx}`) },
     el("div", { class: "mn-card-top" }, badge(k, l), poseBadge(m), m.type === "Evo" ? el("span", { class: "pill evo", text: "Evo" }) : null,
       el("span", { class: "mn-card-version", text: m.version || "–" })),
     el("div", { class: "mono mn-card-addr", text: m.service || shortHash(m.protx) }),
@@ -167,8 +190,11 @@ function cardFor(m) {
         .filter(Boolean).join(" · ")),
     // Its own line: time and blocks don't fit beside the rest on a phone.
     el("div", { class: "mn-card-sub", text: paid }),
+    mine ? el("div", { class: "mn-card-sub", text: `PoSe ${m.pose_penalty ?? "–"} · 30d uptime ${m.uptime_30d == null ? "–" : uptimePct(m.uptime_30d)}` }) : null,
     m.platform ? el("div", { class: "mn-card-sub", text: `Platform: ${credits(m.platform.d30, 2)} in 30 days` +
-      (m.platform.next ? `, next block ${inAbout(m.platform.next)}` : "") }) : null));
+      (m.platform.next ? `, next block ${inAbout(m.platform.next)}` : "") }) : null,
+    mine && m.platform ? el("div", { class: "mn-card-sub", text: `${blocks(m.platform.epoch_blocks)} this epoch · ${amount(m.platform.balance)} claimable` +
+      (m.platform.drive ? ` · Drive ${m.platform.drive}` : "") }) : null));
 }
 
 function sortBy(key) {
@@ -191,12 +217,18 @@ function sortSelect() {
 /** Back to the default sort when the sorted column isn't shown (a Platform column outside the evonode list). */
 function normalizeSort() {
   if (columns().some((c) => c.key === state.sort)) return;
-  state.sort = "registered_height";
+  state.sort = defaultSort;
   state.dir = 1;
 }
 
 function renderFilters() {
   normalizeSort();
+  if (mine) {
+    document.getElementById("filters-toggle").remove();
+    document.getElementById("filters").classList.add("watch-sort");
+    document.getElementById("filters").append(sortSelect());
+    return;
+  }
   let sort = sortSelect(), type = state.type;
   document.getElementById("filters").replaceChildren(...filterControls(rows, state, () => {
     state.page = 0;
@@ -223,31 +255,78 @@ function csv() {
   // DKG readiness goes in as its overall state: pass, fail or unknown.
   const platform = { platform_d30_credits: "d30", platform_last_epoch_credits: "last_epoch", platform_epoch_blocks: "epoch_blocks", platform_next_block: "next" };
   const value = (m, c) => (c === "dkg_readiness" ? m.dkg_readiness?.overall : c in platform ? m.platform?.[platform[c]] : m[c]);
+  if (mine) {
+    cols.push("platform_balance_credits", "drive");
+    platform.platform_balance_credits = "balance";
+    platform.drive = "drive";
+  }
   const text = [cols.join(","), ...filtered().map((m) => cols.map((c) => esc(value(m, c))).join(","))].join("\n");
   const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: "text/csv" })), download: `dash-${net}-masternodes.csv` });
   a.click();
   URL.revokeObjectURL(a.href);
 }
 
-async function main() {
-  document.getElementById("csv").addEventListener("click", csv);
-  const loading = "Loading the masternode list…";
-  document.getElementById("cards").replaceChildren(el("li", { class: "empty", text: loading }));
-  document.getElementById("table").replaceChildren(el("tbody", {}, el("tr", {}, el("td", { class: "empty", text: loading }))));
+let refreshing = false;
+let initialized = false;
+async function refresh() {
+  if (refreshing) return;
+  refreshing = true;
+  const note = document.getElementById("watch-note");
+  let data, platform;
   try {
-    const data = await api(`${net}/masternodes`);
-    rows = data.masternodes;
+    [data, platform] = await Promise.all([
+      api(`${net}/masternodes`),
+      mine ? api(`${net}/platform`).catch(() => null) : null,
+    ]);
+  } catch (error) {
+    note.textContent = `Couldn't load the masternode list: ${error.message}.${rows.length ? " Showing the previous snapshot." : ""}`;
+    if (!initialized) {
+      document.getElementById("lede").textContent = mine ? "Retrying every minute." : "Reload to try again.";
+      document.getElementById("cards").replaceChildren();
+      document.getElementById("table").replaceChildren();
+    }
+    return;
+  } finally {
+    refreshing = false;
+  }
+  rows = withPlatform(data.masternodes, platform);
+  tip = listTip(data);
+  if (mine) {
+    const freshness = platform?.now?.updated ? `Platform updated ${ago(platform.now.updated)}` : "Platform details unavailable";
+    note.textContent = `Checks every minute · ${freshness} · Saved in this browser`;
+  } else {
     dropUnavailableDkg(state, rows);
-    tip = listTip(data);
     const reach = rows.filter((m) => m.status === "enabled" && m.reachable === true).length;
     const enabled = rows.filter((m) => m.status === "enabled").length;
     document.getElementById("lede").textContent =
       `${fmt(rows.length)} registered, ${fmt(enabled)} enabled; ${pct(enabled ? reach / enabled : null)} of enabled masternodes answered our latest port check.`;
-  } catch (e) {
-    document.getElementById("lede").textContent = `Couldn't load the masternode list: ${e.message}`;
   }
-  renderFilters();
+  if (!initialized) {
+    renderFilters();
+    document.getElementById("add-nodes").disabled = false;
+    initialized = true;
+  }
   render();
+}
+
+async function main() {
+  const link = watchLink();
+  if (mine) {
+    document.querySelector("h1").textContent = "My nodes";
+    document.title = "DashHQ Radar: My nodes";
+    document.getElementById("lede").textContent = "Loading your nodes…";
+    document.getElementById("to-map").remove();
+    link.setAttribute("aria-current", "page");
+    document.addEventListener("watchchange", () => { if (initialized) render(); });
+    everyVisible(refresh, 60_000);
+  }
+  document.getElementById("watch-bar").prepend(el("a", { class: "btn", href: href("/masternodes"), text: "All nodes", "aria-current": mine ? null : "page" }), link);
+  setupAddNodes(() => rows, mine);
+  document.getElementById("csv").addEventListener("click", csv);
+  const loading = "Loading the masternode list…";
+  document.getElementById("cards").replaceChildren(el("li", { class: "empty", text: loading }));
+  document.getElementById("table").replaceChildren(el("tbody", {}, el("tr", {}, el("td", { class: "empty", text: loading }))));
+  await refresh();
   if (savedY) scrollTo(0, savedY);
 }
 
