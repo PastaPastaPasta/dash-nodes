@@ -31,6 +31,23 @@
       <button class="btn" type="button" id="csv">Download CSV</button>
     </div>
   </div>
+  <div class="actions watch-bar" id="watch-bar">
+    <button class="btn" type="button" id="add-nodes" disabled>Add nodes</button>
+    <span class="sub" id="watch-note" role="status"></span>
+  </div>
+  <dialog id="add-dialog" aria-labelledby="add-title">
+    <form>
+      <h2 id="add-title">Add to My nodes</h2>
+      <label for="node-ids">Paste Radar node links or full ProTx hashes, separated by spaces, commas or new lines.</label>
+      <textarea id="node-ids" rows="6" required autofocus spellcheck="false"></textarea>
+      <p class="sub">Saved only in this browser, separately for each network.</p>
+      <div class="actions">
+        <button class="btn" id="cancel-add" type="button">Cancel</button>
+        <button class="btn primary" type="submit">Add nodes</button>
+      </div>
+    </form>
+  </dialog>
+  <div id="missing-nodes"></div>
   <button class="btn filters-toggle" type="button" id="filters-toggle" aria-expanded="false" aria-controls="filters">Filters and sort</button>
   <div class="filters" id="filters"></div>
   <div class="num" id="match-count" role="status"></div>

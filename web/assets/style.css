@@ -558,8 +558,30 @@ main.overview { padding-top: 26px; }
 
 .speed-vantages { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 28px; }
 
-/* ---- map (full screen under the header) ---- */
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.watch-bar { align-items: center; margin-bottom: 16px; font-size: 13px; }
+.watch-bar [aria-current], .watch.btn[aria-pressed="true"] { color: var(--brand); box-shadow: 0 0 0 1px var(--brand); }
+.watch-link { min-width: 112px; text-align: center; font-variant-numeric: tabular-nums; }
+.watch.btn { min-width: 110px; }
+.watch:not(.btn) { background: none; border: 0; padding: 0; color: var(--muted); cursor: pointer; font-size: 20px; line-height: 1; width: 30px; height: 30px; vertical-align: middle; }
+#table .watch, #all-table .watch { margin-block: -5px; }
+.watch:not(.btn):hover, .watch[aria-pressed="true"] { color: var(--brand); }
+#add-dialog { background: var(--surface); color: var(--ink); width: min(460px, 94vw); border: 1px solid var(--ring); border-radius: 12px; padding: 22px; }
+#add-dialog::backdrop { background: color-mix(in srgb, var(--ink) 28%, transparent); }
+#add-dialog h2 { margin-bottom: 12px; }
+#add-dialog textarea { display: block; margin-top: 12px; width: 100%; resize: vertical; border: 1px solid var(--ring); border-radius: 6px; font: 16px var(--mono); padding: 8px; background: var(--surface-2); color: inherit; }
+#add-dialog .actions { justify-content: flex-end; }
+.filters.watch-sort { display: none; }
+@media (max-width: 760px) {
+  .filters.watch-sort { display: flex; }
+  .mn-cards li { position: relative; }
+  .mn-cards .watch { position: absolute; right: 3px; top: 0; width: 44px; height: 44px; }
+  .mn-card-top { padding-right: 38px; flex-wrap: wrap; }
+  .mn-card-sub { white-space: normal; overflow-wrap: anywhere; }
+  #all-table td:first-child { align-items: center; gap: 4px; flex-wrap: wrap; }
+  #all-table .watch { margin: 0; width: 40px; height: 40px; }
+}
+/* ---- map (full screen under the header) ---- */
 a.btn { display: inline-block; }
 a.btn:hover { text-decoration: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
