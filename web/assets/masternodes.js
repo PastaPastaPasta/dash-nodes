@@ -135,11 +135,12 @@ function render() {
     ? pageRows.map((m) => el("tr", {}, ...cols.map((c) => c.cell(m))))
     : [el("tr", {}, el("td", { colspan: cols.length, class: "empty", text: emptyText }))])));
   document.getElementById("pager").replaceChildren(
-    el("span", { text: `${fmt(list.length)} of ${fmt(rows.length)} masternodes` }),
     el("button", { class: "btn", type: "button", disabled: state.page === 0, onclick: () => turn(-1), text: "Previous" }),
     el("span", { text: `Page ${state.page + 1} of ${pages}` }),
     el("button", { class: "btn", type: "button", disabled: state.page >= pages - 1, onclick: () => turn(1), text: "Next" }));
   const active = MN_FILTERS.filter((k) => state[k]).length;
+  document.getElementById("match-count").textContent = active && rows.length
+    ? `${fmt(list.length)} matching ${list.length === 1 ? "masternode" : "masternodes"}` : "";
   document.getElementById("filters-toggle").textContent = active ? `Filters and sort (${active} on)` : "Filters and sort";
   // Without the list (it failed to load) the page was clamped to 1: keep the address for a reload.
   if (rows.length) remember();
