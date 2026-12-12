@@ -28,7 +28,7 @@ export function withPlatform(rows, platform) {
 function sync() {
   watched = read();
   for (const button of document.querySelectorAll("[data-watch]")) paint(button);
-  for (const link of document.querySelectorAll(".watch-link")) link.textContent = label();
+  for (const count of document.querySelectorAll(".watch-count")) count.textContent = fmt(watched.size);
   document.dispatchEvent(new Event("watchchange"));
 }
 
@@ -46,16 +46,15 @@ function save(ids) {
   return true;
 }
 
-const label = () => `My nodes (${fmt(watched.size)})`;
-export const watchLink = () => el("a", { class: "btn watch-link", href: href("/masternodes?watch=1"), text: label() });
+export const watchLink = () => el("a", { class: "btn watch-link", href: href("/masternodes?watch=1") },
+  "My nodes ", el("span", { class: "watch-count", text: fmt(watched.size) }));
 
 function paint(button) {
   const id = button.dataset.watch;
   const active = watched.has(id);
   button.setAttribute("aria-pressed", String(active));
   button.title = active ? "Remove from My nodes" : "Add to My nodes";
-  button.textContent = active ? "★" : "☆";
-  if (button.classList.contains("btn")) button.append(active ? " Watching" : " Watch");
+  button.textContent = active ? "Watching" : "Watch";
 }
 
 export function watchButton(id, full = false) {
@@ -67,6 +66,37 @@ export function watchButton(id, full = false) {
     } });
   paint(button);
   return button;
+}
+
+export function setupEditNodes(getRows) {
+  const dialog = document.getElementById("edit-dialog");
+  const list = dialog.querySelector("fieldset");
+  const remove = dialog.querySelector("[type=submit]");
+  const selected = () => list.querySelectorAll("input:checked");
+  function update() {
+    const count = selected().length;
+    remove.disabled = !count;
+    remove.textContent = count ? `Remove (${fmt(count)})` : "Remove";
+  }
+  document.getElementById("edit-nodes").onclick = () => {
+    const nodes = new Map(getRows().map((node) => [node.protx, node]));
+    list.replaceChildren(...[...watched].map((id) => {
+      const node = nodes.get(id);
+      return el("label", {}, el("input", { type: "checkbox", value: id }),
+        el("span", { class: "mono", text: node ? node.service || "No address" : "Not registered" }),
+        el("span", { class: "mono sub", title: id, text: shortHash(id) }));
+    }));
+    update();
+    dialog.showModal();
+  };
+  list.onchange = update;
+  document.getElementById("cancel-edit").onclick = () => dialog.close();
+  dialog.querySelector("form").onsubmit = (event) => {
+    event.preventDefault();
+    const ids = read();
+    for (const input of selected()) ids.delete(input.value);
+    if (save(ids)) dialog.close();
+  };
 }
 
 export function parseNodes(text, rows) {
