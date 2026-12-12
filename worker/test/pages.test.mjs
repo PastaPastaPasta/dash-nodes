@@ -4,6 +4,13 @@ import { CSP, MN_CSP, MN_PAGE, PAGE_HEADERS, headersFile, mnPage } from "../src/
 
 const directives = (p) => Object.fromEntries(p.split("; ").map((d) => { const [k, ...v] = d.split(" "); return [k, v]; }));
 
+test("the match count sits outside the collapsible filters and above both masternode lists", async () => {
+  const { readFileSync } = await import("node:fs");
+  const html = readFileSync(new URL("../../web/masternodes.html", import.meta.url), "utf8");
+  assert.match(html, /id="filters"><\/div>\s*<div[^>]*id="match-count"[^>]*role="status"/);
+  for (const id of ["table", "cards"]) assert.ok(html.indexOf('id="match-count"') < html.indexOf(`id="${id}"`));
+});
+
 test("masternode pages' policy is the default plus what the Platform SDK needs, nothing else", () => {
   const base = directives(CSP), mn = directives(MN_CSP);
   assert.deepEqual(Object.keys(mn), Object.keys(base));
