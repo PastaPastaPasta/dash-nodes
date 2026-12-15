@@ -52,9 +52,12 @@ function filterLink(name, value, content) {
 
 const COLUMNS = [
   { key: "protx", label: "ProTx", get: (m) => m.protx,
-    cell: (m) => el("td", {}, el("a", { class: "mono", href: href(`/mn/${m.protx}`), text: shortHash(m.protx) }), " ",
-      m.type === "Evo" ? filterLink("type", m.type, evoPill(m)) : null,
-      mine ? el("small", { class: "under mono", text: m.service || "–" }) : watchButton(m.protx)) },
+    cell: (m) => {
+      const link = el("a", { class: "mono", href: href(`/mn/${m.protx}`), text: shortHash(m.protx) });
+      const evo = m.type === "Evo" ? filterLink("type", m.type, evoPill(m)) : null;
+      if (mine) return el("td", {}, link, evo ? [" ", evo] : null, el("small", { class: "under mono", text: m.service || "–" }));
+      return el("td", {}, el("span", { class: "node-id" }, watchButton(m.protx), link, evo));
+    } },
   { key: "service", label: "Address", get: (m) => m.service || "", cell: (m) => el("td", { class: "mono", text: m.service || "–" }) },
   { key: "country", label: "Country", get: (m) => countryName(m.country),
     cell: (m) => el("td", { title: countryName(m.country) }, m.country ? filterLink("country", m.country, `${flag(m.country)} ${m.country}`) : "–") },
@@ -147,7 +150,7 @@ function render() {
     text: c.label,
   })));
   const pageRows = list.slice(state.page * PAGE, (state.page + 1) * PAGE);
-  const emptyText = mine ? (watched.size ? "No watched nodes are currently registered." : "Choose Watch on a node or use Add nodes to paste a list.")
+  const emptyText = mine ? (watched.size ? "No watched nodes are currently registered." : "Watch a node from the list or use Add nodes to paste a list.")
     : rows.length ? "No masternode matches these filters." : "No masternode list yet.";
   document.getElementById("cards").replaceChildren(...(pageRows.length ? pageRows.map(cardFor) : [el("li", { class: "empty", text: emptyText })]));
   document.getElementById("table").replaceChildren(el("thead", { hidden: mine && !list.length }, head), el("tbody", {}, ...(pageRows.length
