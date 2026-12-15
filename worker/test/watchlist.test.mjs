@@ -4,8 +4,12 @@ import assert from "node:assert/strict";
 const first = "ab".repeat(32);
 const second = "cd".repeat(32);
 const rows = [{ protx: first }, { protx: second }];
+const store = new Map([["watchlist:mainnet", JSON.stringify([first, first, "bad"])]]);
 globalThis.location = { search: "" };
-globalThis.localStorage = { getItem: (key) => key === "watchlist:mainnet" ? JSON.stringify([first, first, "bad"]) : null };
+globalThis.localStorage = {
+  getItem: (key) => store.has(key) ? store.get(key) : null,
+  setItem: (key, value) => store.set(key, String(value)),
+};
 globalThis.addEventListener = () => {};
 const { watched, watchButton, parseNodes, withPlatform } = await import("../../web/assets/watchlist.js");
 
@@ -13,26 +17,76 @@ test("only valid, unique ProTx hashes from the current network are watched", () 
   assert.deepEqual(watched, new Set([first]));
 });
 
-test("watch controls label saved and unsaved nodes without relying on icons", (context) => {
-  context.after(() => { delete globalThis.document; });
+test("watch controls render an eye icon in compact rows, a labeled eye button on node pages, and repaint on toggle", (context) => {
+  const buttons = [];
+  const count = { textContent: "1" };
+  let events = 0;
+  context.after(() => {
+    delete globalThis.document;
+    store.set("watchlist:mainnet", JSON.stringify([first]));
+  });
   globalThis.document = {
-    createElement: () => ({
-      dataset: {},
-      addEventListener() {},
-      setAttribute(name, value) {
-        if (name === "data-watch") this.dataset.watch = value;
-        else this[name] = value;
-      },
-    }),
+    createElement: (tag) => {
+      const listeners = {};
+      const node = {
+        tag,
+        dataset: {},
+        children: [],
+        addEventListener(type, fn) { listeners[type] = fn; },
+        click() { listeners.click?.(); },
+        append(...items) { this.children.push(...items); },
+        querySelector(sel) {
+          return sel === ".watch-label" ? this.children.find((child) => child?.className === "watch-label") || null : null;
+        },
+        setAttribute(name, value) {
+          if (name === "data-watch") this.dataset.watch = value;
+          else this[name] = value;
+        },
+      };
+      return node;
+    },
+    querySelectorAll(sel) {
+      if (sel === "[data-watch]") return buttons;
+      if (sel === ".watch-count") return [count];
+      return [];
+    },
+    dispatchEvent() { events++; },
   };
-  for (const full of [false, true]) {
-    const saved = watchButton(first, full);
-    const other = watchButton(second, full);
-    assert.equal(saved.textContent, "Watching");
-    assert.equal(saved["aria-pressed"], "true");
-    assert.equal(other.textContent, "Watch");
-    assert.equal(other["aria-pressed"], "false");
-  }
+  const savedCompact = watchButton(first, false);
+  const otherCompact = watchButton(second, false);
+  assert.match(savedCompact.innerHTML, /<svg\b[^>]*aria-hidden="true"/);
+  assert.equal(savedCompact.querySelector(".watch-label"), null);
+  assert.equal(savedCompact["aria-pressed"], "true");
+  assert.equal(savedCompact.title, "Remove from My nodes");
+  assert.match(savedCompact["aria-label"], /^Watch /);
+  assert.match(otherCompact.innerHTML, /<svg\b[^>]*aria-hidden="true"/);
+  assert.equal(otherCompact.querySelector(".watch-label"), null);
+  assert.equal(otherCompact["aria-pressed"], "false");
+  assert.equal(otherCompact.title, "Add to My nodes");
+
+  const savedFull = watchButton(first, true);
+  const otherFull = watchButton(second, true);
+  assert.match(savedFull.innerHTML, /<svg\b[^>]*aria-hidden="true"/);
+  assert.equal(savedFull["aria-label"], undefined);
+  assert.equal(savedFull.querySelector(".watch-label").textContent, "Watching");
+  assert.equal(savedFull["aria-pressed"], "true");
+  assert.equal(otherFull.querySelector(".watch-label").textContent, "Watch");
+  assert.equal(otherFull["aria-pressed"], "false");
+
+  buttons.push(savedCompact, otherCompact, savedFull, otherFull);
+  otherCompact.click();
+  assert.equal(otherCompact["aria-pressed"], "true");
+  assert.equal(otherCompact.title, "Remove from My nodes");
+  assert.equal(otherFull["aria-pressed"], "true");
+  assert.equal(otherFull.querySelector(".watch-label").textContent, "Watching");
+  assert.equal(count.textContent, "2");
+  assert.equal(events, 1);
+
+  otherFull.click();
+  assert.equal(otherCompact["aria-pressed"], "false");
+  assert.equal(otherFull["aria-pressed"], "false");
+  assert.equal(otherFull.querySelector(".watch-label").textContent, "Watch");
+  assert.equal(count.textContent, "1");
 });
 
 test("bulk add accepts Radar links and hashes, ignoring case and duplicates", () => {

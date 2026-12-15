@@ -49,21 +49,26 @@ function save(ids) {
 export const watchLink = () => el("a", { class: "btn watch-link", href: href("/masternodes?watch=1") },
   "My nodes ", el("span", { class: "watch-count", text: fmt(watched.size) }));
 
+const EYE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="eye-body" d="M2.25 12s3.5-6.25 9.75-6.25S21.75 12 21.75 12s-3.5 6.25-9.75 6.25S2.25 12 2.25 12Z"/><circle class="eye-pupil" cx="12" cy="12" r="3"/></svg>`;
+
 function paint(button) {
   const id = button.dataset.watch;
   const active = watched.has(id);
   button.setAttribute("aria-pressed", String(active));
   button.title = active ? "Remove from My nodes" : "Add to My nodes";
-  button.textContent = active ? "Watching" : "Watch";
+  const label = button.querySelector(".watch-label");
+  if (label) label.textContent = active ? "Watching" : "Watch";
 }
 
 export function watchButton(id, full = false) {
   const button = el("button", { type: "button", class: full ? "btn watch" : "watch", "data-watch": id,
-    "aria-label": `Watch ${shortHash(id)}`, onclick: () => {
+    "aria-label": full ? null : `Watch ${shortHash(id)}`, onclick: () => {
       const ids = read();
       if (!ids.delete(id)) ids.add(id);
       save(ids);
     } });
+  button.innerHTML = EYE;
+  if (full) button.append(el("span", { class: "watch-label" }));
   paint(button);
   return button;
 }

@@ -41,8 +41,9 @@ mnowatch.org/user-agents and the old dashninja.pl:
   key. The list is Hyphen's balances snapshot, read every 6 hours; never-spent addresses' outputs are checked for
   bare public keys a few hundred per round, and again when their transaction count changes. API:
   `/api/v1/{net}/quantum`.
-- **My nodes** (`/masternodes?watch=1`): choose **Watch** on the masternode list, Platform table or node page,
-  or paste Radar links or ProTx hashes into **Add nodes**. Use **Edit list** to remove multiple nodes.
+- **My nodes** (`/masternodes?watch=1`): toggle the eye icon on the masternode list or Platform table, choose
+  **Watch** on a node page, or paste Radar links or ProTx hashes into **Add nodes**. Use **Edit list** to remove
+  multiple nodes.
   The selection stays in this browser per site and
   network. The open dashboard checks for new snapshots every minute while visible; the underlying data
   still follows the crawler and Platform collectors' schedules.
