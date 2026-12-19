@@ -212,6 +212,22 @@ main { max-width: 1280px; width: 100%; margin: 0 auto; padding: 22px 20px 48px; 
 .tooltip .tt-row i { width: 12px; height: 2px; border-radius: 1px; flex: none; }
 .tooltip .tt-row b { font-weight: 650; min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
 .tooltip .tt-row span { color: var(--ink-2); }
+.table-tip {
+  position: fixed; z-index: 30; max-width: min(320px, calc(100vw - 16px));
+  padding: 9px 11px; box-shadow: 0 0 0 1px var(--ring), var(--shadow);
+}
+.table-tip .tt-head { font-size: 11.5px; margin-bottom: 5px; }
+.table-tip .tt-row { justify-content: space-between; gap: 10px; line-height: 1.45; }
+.table-tip .tt-row b { min-width: 0; margin-left: auto; color: var(--ink); }
+.table-tip .tt-row .tt-note { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+.table-tip .tt-foot { color: var(--muted); font-size: 11.5px; white-space: normal; }
+.table-tip .tt-row + .tt-foot { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--grid); }
+table.data td.has-tip:hover, table.data td.has-tip:focus-visible { background: color-mix(in srgb, var(--brand) 7%, transparent); }
+table.data td.has-tip:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .table-tip { background: var(--surface-2); box-shadow: 0 0 0 1px var(--axis), var(--shadow); }
+}
+:root[data-theme="dark"] .table-tip { background: var(--surface-2); box-shadow: 0 0 0 1px var(--axis), var(--shadow); }
 
 /* ---- tables ---- */
 .table-wrap { overflow-x: auto; background: var(--surface); border-radius: 10px; box-shadow: 0 0 0 1px var(--ring); }

@@ -11,7 +11,7 @@ globalThis.localStorage = {
   setItem: (key, value) => store.set(key, String(value)),
 };
 globalThis.addEventListener = () => {};
-const { watched, watchButton, parseNodes, withPlatform } = await import("../../web/assets/watchlist.js");
+const { watched, watchButton, parseNodes, withPlatform, paymentQueue, platformAverages } = await import("../../web/assets/watchlist.js");
 
 test("only valid, unique ProTx hashes from the current network are watched", () => {
   assert.deepEqual(watched, new Set([first]));
@@ -108,4 +108,55 @@ test("Platform refresh updates only the matching node and distinguishes a missin
   assert.equal(withPlatform(rows, { ...platform, epochs: [] })[1].platform.last_blocks, null);
   assert.equal(withPlatform(rows, { now: null }), rows);
   assert.equal(withPlatform(rows, null), rows);
+});
+
+test("paymentQueue follows Dash Core height rules, little-endian ProTx tie-breaks, and excludes PoSe-banned nodes", () => {
+  assert.equal(paymentQueue([]).size, 0);
+  const tieA = "FF".repeat(31) + "01";
+  const tieB = "00".repeat(31) + "02";
+  const list = [
+    { protx: "11".repeat(32), status: "pose_banned", registered_height: 10, last_paid_height: 50, pose_revived_height: -1 },
+    { protx: "22".repeat(32), status: "enabled", registered_height: 100, last_paid_height: 500, pose_revived_height: 900 },
+    { protx: tieB, status: "enabled", registered_height: 600, last_paid_height: 0, pose_revived_height: -1 },
+    { protx: tieA, status: "enabled", registered_height: 600, last_paid_height: 0 },
+    { protx: "33".repeat(32), status: "enabled", registered_height: 100, last_paid_height: 800, pose_revived_height: 800 },
+    { protx: "44".repeat(32), status: "enabled", registered_height: 50, last_paid_height: 0, pose_revived_height: 950 },
+  ];
+  const queue = paymentQueue(list);
+  assert.equal(queue.size, 5);
+  assert.equal(queue.get("11".repeat(32)), undefined);
+  assert.deepEqual(queue.get(tieA), { blocks: 1, total: 5, revived: null });
+  assert.deepEqual(queue.get(tieB), { blocks: 2, total: 5, revived: null });
+  assert.deepEqual(queue.get("33".repeat(32)), { blocks: 3, total: 5, revived: null });
+  assert.deepEqual(queue.get("22".repeat(32)), { blocks: 4, total: 5, revived: 900 });
+  assert.deepEqual(queue.get("44".repeat(32)), { blocks: 5, total: 5, revived: 950 });
+});
+
+test("platformAverages averages enabled evonodes only and preserves missing last_blocks", () => {
+  const list = [
+    { protx: first, type: "Regular", status: "enabled" },
+    { protx: second, type: "Evo", status: "enabled", platform: { d30: 20, epoch_blocks: 4, last_blocks: 16, last_epoch: 6 } },
+    { protx: "ef".repeat(32), type: "Evo", status: "enabled", platform: { d30: 10, epoch_blocks: 10, last_blocks: 20, last_epoch: 8 } },
+    { protx: "03".repeat(32), type: "Evo", status: "enabled", platform: { d30: 0, epoch_blocks: 0, last_blocks: 0, last_epoch: 0 } },
+    { protx: "04".repeat(32), type: "Evo", status: "enabled", platform: { d30: Number.NaN, epoch_blocks: undefined, last_blocks: null, last_epoch: null } },
+    { protx: "01".repeat(32), type: "Evo", status: "pose_banned", platform: { d30: 100, epoch_blocks: 100, last_blocks: 100, last_epoch: 100 } },
+    { protx: "02".repeat(32), type: "Evo", status: "enabled" },
+  ];
+  assert.deepEqual(platformAverages(list), {
+    count: 4,
+    d30: 10,
+    epoch_blocks: 14 / 3,
+    last_blocks: 12,
+    last_epoch: 14 / 3,
+  });
+  assert.deepEqual(platformAverages([
+    { protx: second, type: "Evo", status: "enabled", platform: { d30: 20, epoch_blocks: 4, last_blocks: null, last_epoch: 6 } },
+  ]), {
+    count: 1,
+    d30: 20,
+    epoch_blocks: 4,
+    last_blocks: null,
+    last_epoch: 6,
+  });
+  assert.equal(platformAverages([{ protx: first, type: "Regular", status: "enabled" }]), null);
 });

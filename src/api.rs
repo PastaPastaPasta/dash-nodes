@@ -420,7 +420,7 @@ fn totals_history(c: &Connection, since: i64, per_crawl: bool) -> Result<Value> 
 }
 
 const MN_COLUMNS: &str = "m.protx, m.type, m.service, m.payout_address, m.registered_height, m.last_paid_height,
-    m.pose_penalty, m.pose_ban_height, m.operator_reward, m.platform_node_id,
+    m.pose_penalty, m.pose_ban_height, m.pose_revived_height, m.operator_reward, m.platform_node_id,
     n.user_agent, n.protocol, n.last_crawl, n.last_ok, n.last_success, n.latency_ms, n.country, n.asn, n.as_org,
     n.last_error, n.start_height, n.continent, n.city, n.lat, n.lon, n.services, n.relay, n.fail_streak,
     m.platform_banned, m.removed";
@@ -473,6 +473,7 @@ fn mn_json(r: &Row, latest: Option<i64>) -> rusqlite::Result<Value> {
         "last_paid_height": r.get::<_, Option<i64>>("last_paid_height")?,
         "pose_penalty": r.get::<_, Option<i64>>("pose_penalty")?,
         "pose_ban_height": ban,
+        "pose_revived_height": r.get::<_, Option<i64>>("pose_revived_height")?,
         "operator_reward": r.get::<_, Option<f64>>("operator_reward")?,
         "platform_node_id": r.get::<_, Option<String>>("platform_node_id")?,
         "version": ua.as_deref().map(crate::ua::version_label),
@@ -563,7 +564,7 @@ async fn masternode(State(nets): State<Nets>, UrlPath((net, protx)): UrlPath<(St
             let sql = format!(
                 "SELECT {MN_COLUMNS}, m.core_p2p, m.collateral, m.collateral_address, m.platform_p2p, m.platform_https,
                     m.operator_payout_address, m.owner_address, m.voting_address, m.pubkey_operator,
-                    m.consecutive_payments, m.pose_revived_height, m.revocation_reason, m.first_seen
+                    m.consecutive_payments, m.revocation_reason, m.first_seen
                  FROM masternodes m
                  -- A removed masternode's old address may belong to someone else now: don't show its live data.
                  LEFT JOIN nodes n ON n.addr = m.service AND m.removed IS NULL
@@ -578,7 +579,7 @@ async fn masternode(State(nets): State<Nets>, UrlPath((net, protx)): UrlPath<(St
                     ] {
                         v[k] = json!(r.get::<_, Option<String>>(k)?);
                     }
-                    for k in ["consecutive_payments", "pose_revived_height", "revocation_reason", "first_seen", "removed", "services"] {
+                    for k in ["consecutive_payments", "revocation_reason", "first_seen", "removed", "services"] {
                         v[k] = json!(r.get::<_, Option<i64>>(k)?);
                     }
                     v["relay"] = json!(flag(r, "relay")?);
@@ -1034,5 +1035,29 @@ mod tests {
         assert_eq!(v["series"][0]["values"], json!([5.0, 4.0]));
         assert_eq!(v["series"][2]["key"], "Other");
         assert_eq!(v["series"][2]["values"], json!([0.0, 1.0]));
+    }
+
+    #[test]
+    fn mn_json_includes_pose_revived_height() {
+        let dir = std::env::temp_dir().join(format!("dash-nodes-mnjson-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("m.sqlite");
+        let _ = std::fs::remove_file(&path);
+        drop(db::Db::open(&path).unwrap());
+        let c = Connection::open(&path).unwrap();
+        c.execute_batch(
+            "INSERT INTO masternodes (protx, type, registered_height, last_paid_height, pose_ban_height, pose_revived_height, first_seen, updated) VALUES
+                ('a', 'Regular', 100, 500, -1, 900, 0, 0),
+                ('b', 'Evo', 200, 600, -1, -1, 0, 0);",
+        )
+        .unwrap();
+        let sql = format!(
+            "SELECT {MN_COLUMNS} FROM masternodes m LEFT JOIN nodes n ON n.addr = m.service AND m.removed IS NULL ORDER BY m.protx"
+        );
+        let rows: Vec<Value> = query_all(&c, &sql, [], |r| mn_json(r, None)).unwrap();
+        assert_eq!(rows[0]["pose_revived_height"], json!(900));
+        assert_eq!(rows[1]["pose_revived_height"], json!(-1));
+        drop(c);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }
