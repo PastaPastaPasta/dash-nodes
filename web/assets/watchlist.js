@@ -25,6 +25,54 @@ export function withPlatform(rows, platform) {
   });
 }
 
+function compareUint256(a, b) {
+  const x = a.toLowerCase(), y = b.toLowerCase();
+  if (x.length === 64 && y.length === 64) {
+    for (let i = 62; i >= 0; i -= 2) {
+      const bx = x.slice(i, i + 2), by = y.slice(i, i + 2);
+      if (bx !== by) return bx < by ? -1 : 1;
+    }
+    return 0;
+  }
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+export function paymentQueue(rows) {
+  const enabled = rows
+    .filter((node) => node.status === "enabled")
+    .map((node) => {
+      const paid = Math.max(0, node.last_paid_height || 0);
+      const revived = node.pose_revived_height > paid ? node.pose_revived_height : null;
+      return { protx: node.protx, height: revived ?? (paid || node.registered_height || 0), revived };
+    })
+    .sort((a, b) => a.height - b.height || compareUint256(a.protx, b.protx));
+  const total = enabled.length;
+  const queue = new Map();
+  enabled.forEach((node, index) => queue.set(node.protx, { blocks: index + 1, total, revived: node.revived }));
+  return queue;
+}
+
+function mean(list, get) {
+  let sum = 0, count = 0;
+  for (const item of list) {
+    const v = get(item);
+    if (Number.isFinite(v)) { sum += v; count++; }
+  }
+  return count ? sum / count : null;
+}
+
+export function platformAverages(rows) {
+  const evos = rows.filter((node) => node.type === "Evo" && node.status === "enabled" && node.platform);
+  if (!evos.length) return null;
+  return {
+    count: evos.length,
+    d30: mean(evos, (node) => node.platform.d30),
+    epoch_blocks: mean(evos, (node) => node.platform.epoch_blocks),
+    last_blocks: mean(evos, (node) => node.platform.last_blocks),
+    last_epoch: mean(evos, (node) => node.platform.last_epoch),
+  };
+}
+
 function sync() {
   watched = read();
   for (const button of document.querySelectorAll("[data-watch]")) paint(button);

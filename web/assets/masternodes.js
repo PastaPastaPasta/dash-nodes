@@ -1,6 +1,6 @@
 import { api, chrome, currentNet, el, fmt, pct, href, countryName, flag, shortHash, badge, ago, nodeStatus, registration, poseBadge, uptimeKind, evoPill, everyVisible, amount,
-  MN_FILTERS, mnFilters, mnMatches, dropUnavailableDkg, rememberParams, filterQuery, filterControls, blocksAgo, behind, listTip, credits, inAbout, blocks } from "./common.js";
-import { watched, watchButton, watchLink, setupAddNodes, setupEditNodes, withPlatform } from "./watchlist.js";
+  MN_FILTERS, mnFilters, mnMatches, dropUnavailableDkg, rememberParams, filterQuery, filterControls, blocksAgo, behind, blockSpan, listTip, credits, inAbout, blocks } from "./common.js";
+import { watched, watchButton, watchLink, setupAddNodes, setupEditNodes, withPlatform, paymentQueue, platformAverages } from "./watchlist.js";
 
 chrome("masternodes", { ownScroll: true });
 const net = currentNet();
@@ -25,6 +25,84 @@ addEventListener("pagehide", saveScroll);
 addEventListener("click", (e) => { if (e.target.closest("a[href]")) saveScroll(); }, true);
 let rows = [];
 let tip = null;
+let queue = new Map();
+let avg = null;
+
+const hoverTip = el("div", { id: "table-tip", class: "tooltip table-tip", role: "tooltip", hidden: true });
+let tipAnchor = null;
+const tips = new WeakMap();
+
+function hideTip() {
+  tipAnchor?.removeAttribute("aria-describedby");
+  tipAnchor = null;
+  hoverTip.hidden = true;
+}
+
+function showTip(anchor) {
+  const build = tips.get(anchor);
+  if (!build) return;
+  const content = build();
+  if (!content?.length) { hideTip(); return; }
+  tipAnchor?.removeAttribute("aria-describedby");
+  tipAnchor = anchor;
+  anchor.setAttribute("aria-describedby", hoverTip.id);
+  hoverTip.replaceChildren(...content);
+  hoverTip.style.left = "0px";
+  hoverTip.style.top = "0px";
+  hoverTip.hidden = false;
+  const rect = anchor.getBoundingClientRect();
+  const w = hoverTip.offsetWidth, h = hoverTip.offsetHeight;
+  const left = Math.max(8, Math.min(innerWidth - w - 8, rect.right - w));
+  const above = rect.top - h - 8;
+  const top = above >= 8 ? above : Math.min(innerHeight - h - 8, rect.bottom + 8);
+  hoverTip.style.left = `${left}px`;
+  hoverTip.style.top = `${Math.max(8, top)}px`;
+}
+
+function withTip(node, build) {
+  if (!build) return node;
+  node.classList.add("has-tip");
+  if (mine && node.tagName === "TD" && !node.hasAttribute("tabindex")) node.setAttribute("tabindex", "0");
+  tips.set(node, build);
+  return node;
+}
+
+const avgBlocks = (n) => `${n.toFixed(1)} blocks`;
+const avgHead = () => el("div", { class: "tt-head", text: `Network avg · ${fmt(avg.count)} enabled evonodes` });
+function vsAvg(val, mean) {
+  if (!Number.isFinite(val) || !(mean > 0)) return null;
+  const d = Math.round((val / mean - 1) * 100);
+  return d === 0 ? "at avg" : `${d > 0 ? "+" : "−"}${fmt(Math.abs(d))}%`;
+}
+
+function tipRow(label, value, note) {
+  return el("div", { class: "tt-row" },
+    el("span", { text: label }),
+    el("b", { text: value }),
+    note !== undefined ? el("span", { class: "tt-note", text: note || "" }) : null);
+}
+
+function platform30dTip(p) {
+  const hasAvg = avg && (avg.d30 != null || avg.epoch_blocks != null || (p && avg.last_epoch != null));
+  if (!hasAvg) return p?.last_epoch != null ? [tipRow("Last epoch", credits(p.last_epoch, 2))] : null;
+  return [
+    avgHead(),
+    avg.d30 != null ? tipRow("30 days", credits(avg.d30, 2), p ? vsAvg(p.d30, avg.d30) : undefined) : null,
+    avg.epoch_blocks != null ? tipRow("This epoch", avgBlocks(avg.epoch_blocks), p ? vsAvg(p.epoch_blocks, avg.epoch_blocks) : undefined) : null,
+    p && avg.last_epoch != null ? tipRow("Last epoch", credits(avg.last_epoch, 2), vsAvg(p.last_epoch, avg.last_epoch)) : null,
+    p?.last_epoch != null ? el("div", { class: "tt-foot", text: `This node earned ${credits(p.last_epoch, 2)} last epoch` }) : null,
+  ].filter(Boolean);
+}
+
+function lastEpochTip(p) {
+  if (avg?.last_blocks == null) return p?.last_epoch != null ? [tipRow("Last epoch", credits(p.last_epoch, 2))] : null;
+  return [
+    avgHead(),
+    tipRow("Last epoch", avgBlocks(avg.last_blocks), p ? vsAvg(p.last_blocks, avg.last_blocks) : undefined),
+    avg.last_epoch != null ? tipRow("Earned", credits(avg.last_epoch, 2), p ? vsAvg(p.last_epoch, avg.last_epoch) : undefined) : null,
+    p?.last_epoch != null ? el("div", { class: "tt-foot", text: `This node earned ${credits(p.last_epoch, 2)} last epoch` }) : null,
+  ].filter(Boolean);
+}
 
 const uptimePct = (u) => pct(u, u >= 0.999 ? 0 : 1);
 
@@ -89,8 +167,13 @@ const COLUMNS = [
   { key: "pose_penalty", label: "PoSe", r: true, get: (m) => m.pose_penalty || 0, cell: (m) => el("td", { class: "r", text: m.pose_penalty ?? "–" }) },
   // Evonodes' Platform rewards (rewards.rs): shown when the list is narrowed to evonodes.
   { key: "platform_d30", label: "Platform 30d", r: true, evo: true, get: (m) => m.platform?.d30 ?? -1,
-    cell: (m) => el("td", { class: "r", title: m.platform ? `Last epoch: ${credits(m.platform.last_epoch)}` : "" },
-      m.platform ? credits(m.platform.d30, 2) : "–", m.platform ? el("small", { class: "under", text: `${blocks(m.platform.epoch_blocks)} this epoch` }) : null) },
+    headTip: () => platform30dTip(null),
+    cell: (m) => {
+      const td = el("td", { class: "r" },
+        m.platform ? credits(m.platform.d30, 2) : "–",
+        m.platform ? el("small", { class: "under", text: `${blocks(m.platform.epoch_blocks)} this epoch` }) : null);
+      return m.platform ? withTip(td, () => platform30dTip(m.platform)) : td;
+    } },
   { key: "platform_next", label: "Next block", r: true, evo: true, get: (m) => m.platform?.next ?? Infinity,
     cell: (m) => el("td", { class: "r", title: m.platform?.next ? "When its turn to propose a Platform block comes, an estimate"
       : m.platform?.in_sets === false ? "Not in a validator set that takes turns now" : "Unknown: the validator sets haven't been read lately" },
@@ -102,9 +185,28 @@ const watchColumns = [
   { key: "dapi", label: "DAPI", get: (node) => node.platform?.dapi || "",
     cell: (node) => el("td", {}, node.platform?.dapi || "–",
       node.platform?.drive ? el("small", { class: "under", text: `Drive ${node.platform.drive}` }) : null) },
-  column("pose_penalty"), column("uptime_7d"), column("uptime_30d"), column("last_paid_height"), column("platform_d30"),
+  column("pose_penalty"), column("uptime_7d"), column("uptime_30d"), column("last_paid_height"),
+  { key: "next_paid", label: "Next paid", r: true, get: (node) => queue.get(node.protx)?.blocks ?? "",
+    cell: (node) => {
+      const q = queue.get(node.protx);
+      if (!q) return withTip(el("td", { class: "r", text: "–" }), () => [
+        el("div", { class: "tt-head", text: "Not in Core payment queue" }),
+        el("div", { class: "tt-foot", text: "PoSe-banned nodes aren't paid until revived." }),
+      ]);
+      return withTip(blockCell(`in ${blockSpan(q.blocks)}`, blocks(q.blocks)), () => [
+        el("div", { class: "tt-head", text: "Core payment queue (estimate)" }),
+        tipRow("Position", `#${fmt(q.blocks)} of ${fmt(q.total)}`),
+        tip ? tipRow("Target block", `~${fmt(tip + q.blocks)}`) : null,
+        q.revived ? el("div", { class: "tt-foot", text: `Queued from PoSe revival at block ${fmt(q.revived)}` }) : null,
+      ].filter(Boolean));
+    } },
+  column("platform_d30"),
   { key: "last_blocks", label: "Last epoch", r: true, get: (node) => node.platform?.last_blocks ?? "",
-    cell: (node) => el("td", { class: "r", text: node.platform?.last_blocks == null ? "–" : blocks(node.platform.last_blocks) }) },
+    headTip: () => lastEpochTip(null),
+    cell: (node) => {
+      const td = el("td", { class: "r", text: node.platform?.last_blocks == null ? "–" : blocks(node.platform.last_blocks) });
+      return node.platform?.last_blocks == null ? td : withTip(td, () => lastEpochTip(node.platform));
+    } },
   column("platform_next"),
   { key: "balance", label: "Claimable", r: true, get: (node) => node.platform?.balance ?? -1,
     cell: (node) => el("td", { class: "r", text: amount(node.platform?.balance) }) },
@@ -138,17 +240,18 @@ function remember() {
 }
 
 function render() {
+  hideTip();
   const list = filtered();
   if (mine) renderSummary(list);
   const pages = Math.max(1, Math.ceil(list.length / PAGE));
   state.page = Math.min(state.page, pages - 1);
   const cols = columns();
-  const head = el("tr", {}, ...cols.map((c) => el("th", {
+  const head = el("tr", {}, ...cols.map((c) => withTip(el("th", {
     class: `sortable${c.r ? " r" : ""}`, scope: "col", tabindex: 0,
     "aria-sort": state.sort === c.key ? (state.dir > 0 ? "ascending" : "descending") : null,
     onclick: () => sortBy(c.key), onkeydown: (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), sortBy(c.key)),
     text: c.label,
-  })));
+  }), c.headTip?.()?.length ? c.headTip : null)));
   const pageRows = list.slice(state.page * PAGE, (state.page + 1) * PAGE);
   const emptyText = mine ? (watched.size ? "No watched nodes are currently registered." : "Watch a node from the list or use Add nodes to paste a list.")
     : rows.length ? "No masternode matches these filters." : "No masternode list yet.";
@@ -198,6 +301,7 @@ function turn(by) {
 function cardFor(m) {
   const [k, l] = nodeStatus(m);
   const paid = !m.last_paid_height ? "never paid" : tip ? `paid ${blocksAgo(tip, m.last_paid_height)}` : `paid at block ${fmt(m.last_paid_height)}`;
+  const nextPay = mine ? queue.get(m.protx) : null;
   return el("li", {}, mine ? null : watchButton(m.protx), el("a", { class: "mn-card", href: href(`/mn/${m.protx}`) },
     el("div", { class: "mn-card-top" }, badge(k, l), poseBadge(m), m.type === "Evo" ? el("span", { class: "pill evo", text: "Evo" }) : null,
       el("span", { class: "mn-card-version", text: mine ? `Core ${m.version || "–"}` : m.version || "–" })),
@@ -208,10 +312,15 @@ function cardFor(m) {
         .filter(Boolean).join(" · ")),
     // Its own line: time and blocks don't fit beside the rest on a phone.
     el("div", { class: "mn-card-sub", text: paid }),
+    mine ? el("div", { class: "mn-card-sub", text: nextPay ? `next paid in ${blockSpan(nextPay.blocks)} · ${blocks(nextPay.blocks)}` : "next paid: not queued (PoSe-banned)" }) : null,
     mine ? el("div", { class: "mn-card-sub", text: `PoSe ${m.pose_penalty ?? "–"} · 30d uptime ${m.uptime_30d == null ? "–" : uptimePct(m.uptime_30d)}` }) : null,
     m.platform ? el("div", { class: "mn-card-sub", text: `Platform: ${credits(m.platform.d30, 2)} in 30 days` +
+      (avg?.d30 != null ? ` (avg ${credits(avg.d30, 2)})` : "") +
       (m.platform.next ? `, next block ${inAbout(m.platform.next)}` : "") }) : null,
-    mine && m.platform ? el("div", { class: "mn-card-sub", text: `${blocks(m.platform.epoch_blocks)} this epoch · ${blocks(m.platform.last_blocks)} last epoch` }) : null,
+    mine && m.platform ? el("div", { class: "mn-card-sub", text: `${blocks(m.platform.epoch_blocks)} this epoch` +
+      (avg?.epoch_blocks != null ? ` (avg ${avg.epoch_blocks.toFixed(1)})` : "") +
+      (m.platform.last_blocks != null ? ` · ${blocks(m.platform.last_blocks)} last epoch` +
+        (avg?.last_blocks != null ? ` (avg ${avg.last_blocks.toFixed(1)})` : "") : "") }) : null,
     mine && m.platform ? el("div", { class: "mn-card-sub", text: `${amount(m.platform.balance)} claimable` }) : null));
 }
 
@@ -272,9 +381,11 @@ function csv() {
   };
   // DKG readiness goes in as its overall state: pass, fail or unknown.
   const platform = { platform_d30_credits: "d30", platform_last_epoch_credits: "last_epoch", platform_epoch_blocks: "epoch_blocks", platform_next_block: "next" };
-  const value = (m, c) => (c === "dkg_readiness" ? m.dkg_readiness?.overall : c in platform ? m.platform?.[platform[c]] : m[c]);
+  const value = (m, c) => (c === "dkg_readiness" ? m.dkg_readiness?.overall
+    : c === "next_payment_blocks" ? queue.get(m.protx)?.blocks
+    : c in platform ? m.platform?.[platform[c]] : m[c]);
   if (mine) {
-    cols.push("platform_balance_credits", "drive", "dapi", "platform_last_blocks");
+    cols.push("next_payment_blocks", "platform_balance_credits", "drive", "dapi", "platform_last_blocks");
     platform.platform_balance_credits = "balance";
     platform.drive = "drive";
     platform.dapi = "dapi";
@@ -311,6 +422,8 @@ async function refresh() {
   }
   rows = withPlatform(data.masternodes, platform);
   tip = listTip(data);
+  queue = mine ? paymentQueue(rows) : new Map();
+  avg = platformAverages(rows);
   if (mine) {
     const freshness = platform?.now?.updated ? `Platform updated ${ago(platform.now.updated)}` : "Platform details unavailable";
     note.textContent = `Checks every minute · ${freshness} · Saved in this browser`;
@@ -330,6 +443,33 @@ async function refresh() {
 }
 
 async function main() {
+  document.body.append(hoverTip);
+  const tableEl = document.getElementById("table");
+  tableEl.addEventListener("pointerover", (e) => {
+    if (e.pointerType === "touch") return;
+    const cell = e.target.closest(".has-tip");
+    if (cell !== tipAnchor) cell ? showTip(cell) : hideTip();
+  });
+  tableEl.addEventListener("pointerdown", (e) => {
+    if (e.pointerType !== "touch") return;
+    const cell = e.target.closest("td.has-tip");
+    if (cell) cell === tipAnchor ? hideTip() : showTip(cell);
+  });
+  tableEl.addEventListener("pointerleave", hideTip);
+  tableEl.addEventListener("focusin", (e) => {
+    const cell = e.target.closest(".has-tip");
+    if (cell) showTip(cell);
+  });
+  tableEl.addEventListener("focusout", (e) => {
+    if (tipAnchor && !e.currentTarget.contains(e.relatedTarget)) hideTip();
+    else if (e.target.closest(".has-tip") === tipAnchor) hideTip();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (tipAnchor && !e.target.closest("td.has-tip")) hideTip();
+  });
+  addEventListener("scroll", hideTip, true);
+  addEventListener("resize", hideTip);
+  addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip(); });
   const link = watchLink();
   if (mine) {
     document.querySelector("h1").textContent = "My nodes";
