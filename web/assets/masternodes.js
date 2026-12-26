@@ -1,5 +1,5 @@
 import { api, chrome, currentNet, el, fmt, pct, href, countryName, flag, shortHash, badge, ago, nodeStatus, registration, poseBadge, uptimeKind, evoPill, everyVisible, amount,
-  MN_FILTERS, mnFilters, mnMatches, dropUnavailableDkg, rememberParams, filterQuery, filterControls, blocksAgo, behind, blockSpan, listTip, credits, inAbout, blocks } from "./common.js";
+  MN_FILTERS, mnFilters, mnMatches, dropUnavailableDkg, rememberParams, filterQuery, filterControls, blocksAgo, behind, blockSpan, listTip, credits, inAbout, blocks, countdown, dateTime } from "./common.js";
 import { watched, watchButton, watchLink, setupAddNodes, setupEditNodes, withPlatform, paymentQueue, platformAverages } from "./watchlist.js";
 
 chrome("masternodes", { ownScroll: true });
@@ -27,6 +27,8 @@ let rows = [];
 let tip = null;
 let queue = new Map();
 let avg = null;
+let epoch = null;
+const epochLink = el("a", { class: "quiet num epoch-countdown", href: `${href("/platform")}#now` });
 
 const hoverTip = el("div", { id: "table-tip", class: "tooltip table-tip", role: "tooltip", hidden: true });
 let tipAnchor = null;
@@ -282,11 +284,23 @@ function renderSummary(list) {
   const missing = [...watched].filter((id) => !present.has(id));
   const reachable = list.filter((node) => node.reachable).length;
   const banned = list.filter((node) => node.status === "pose_banned").length;
-  document.getElementById("lede").textContent = list.length
+  document.getElementById("lede").replaceChildren(list.length
     ? `${fmt(reachable)} of ${fmt(list.length)} registered nodes reachable · ${fmt(banned)} PoSe-banned`
-    : "Track masternodes and evonodes together.";
+    : "Track masternodes and evonodes together.");
+  if (epoch && list.some((node) => node.type === "Evo")) {
+    tickEpoch();
+    document.getElementById("lede").append(el("span", { class: "epoch-sep", text: " · " }), epochLink);
+  }
   document.getElementById("missing-nodes").replaceChildren(...missing.map((id) =>
     el("div", { class: "banner" }, el("a", { href: href(`/mn/${id}`), text: shortHash(id) }), " is missing from the latest list.")));
+}
+
+function tickEpoch() {
+  if (!epoch) return;
+  const left = countdown(epoch.ends - Date.now() / 1000);
+  const text = `Epoch ${fmt(epoch.epoch)} ${left ? `ends in ~${left}` : "is ending"}`;
+  if (epochLink.textContent !== text) epochLink.textContent = text;
+  epochLink.title = left ? `Platform epoch, estimated to end ${dateTime(epoch.ends)}` : "Waiting for the next Platform epoch's data";
 }
 
 /** Next or previous page, starting from its first row (the pager sits below the last). */
@@ -422,6 +436,7 @@ async function refresh() {
   }
   rows = withPlatform(data.masternodes, platform);
   tip = listTip(data);
+  if (platform?.now) epoch = platform.now;
   queue = mine ? paymentQueue(rows) : new Map();
   avg = platformAverages(rows);
   if (mine) {
@@ -483,6 +498,7 @@ async function main() {
     link.setAttribute("aria-current", "page");
     document.addEventListener("watchchange", () => { if (initialized) render(); });
     everyVisible(refresh, 60_000);
+    setInterval(tickEpoch, 1000);
   }
   document.getElementById("watch-bar").prepend(el("nav", { class: "seg", "aria-label": "Node lists" },
     el("a", { class: "btn", href: href("/masternodes"), text: "All nodes", "aria-current": mine ? null : "page" }), link));

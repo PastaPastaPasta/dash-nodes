@@ -43,7 +43,7 @@ mnowatch.org/user-agents and the old dashninja.pl:
   `/api/v1/{net}/quantum`.
 - **My nodes** (`/masternodes?watch=1`): toggle the eye icon on the masternode list or Platform table, choose
   **Watch** on a node page, or paste Radar links or ProTx hashes into **Add nodes**. Use **Edit list** to remove
-  multiple nodes.
+  multiple nodes. With an evonode in the list, the page counts down to the estimated end of the Platform epoch.
   The selection stays in this browser per site and
   network. The open dashboard checks for new snapshots every minute while visible; the underlying data
   still follows the crawler and Platform collectors' schedules.
