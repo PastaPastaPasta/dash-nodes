@@ -131,6 +131,16 @@ export function inAbout(ts) {
   return s < 60 ? "any moment" : `in ${duration(s)}`;
 }
 
+/** Time left, for a ticking display: "42m 05s", "10h 02m 05s", "7d 10h 02m"; null once it has run out. */
+export function countdown(seconds) {
+  const s = Math.floor(seconds);
+  if (!(s > 0)) return null;
+  const two = (n) => String(n).padStart(2, "0");
+  const d = Math.floor(s / 86400), h = Math.floor(s / 3600) % 24, m = Math.floor(s / 60) % 60;
+  if (d) return `${d}d ${two(h)}h ${two(m)}m`;
+  return h ? `${h}h ${two(m)}m ${two(s % 60)}s` : `${m}m ${two(s % 60)}s`;
+}
+
 /** "the last 55 days", "the last 6 h": the span a pace is over, given in days; null when there's none. */
 export const lastSpan = (d) => (d > 0 ? `the last ${duration(d * 86400)}` : null);
 

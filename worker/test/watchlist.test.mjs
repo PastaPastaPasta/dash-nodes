@@ -12,6 +12,7 @@ globalThis.localStorage = {
 };
 globalThis.addEventListener = () => {};
 const { watched, watchButton, parseNodes, withPlatform, paymentQueue, platformAverages } = await import("../../web/assets/watchlist.js");
+const { countdown } = await import("../../web/assets/common.js");
 
 test("only valid, unique ProTx hashes from the current network are watched", () => {
   assert.deepEqual(watched, new Set([first]));
@@ -159,4 +160,14 @@ test("platformAverages averages enabled evonodes only and preserves missing last
     last_epoch: 6,
   });
   assert.equal(platformAverages([{ protx: first, type: "Regular", status: "enabled" }]), null);
+});
+
+test("the epoch countdown pads its smaller units and stops at zero", () => {
+  assert.equal(countdown(7 * 86400 + 10 * 3600 + 125), "7d 10h 02m");
+  assert.equal(countdown(86400), "1d 00h 00m");
+  assert.equal(countdown(86399), "23h 59m 59s");
+  assert.equal(countdown(3600), "1h 00m 00s");
+  assert.equal(countdown(3599.9), "59m 59s");
+  assert.equal(countdown(5), "0m 05s");
+  for (const done of [0.4, 0, -60, NaN]) assert.equal(countdown(done), null);
 });

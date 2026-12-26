@@ -333,7 +333,7 @@ pre.code { background: var(--surface-2); padding: 10px 12px; border-radius: 8px;
   .brand { min-height: 40px; }
   .pager .btn { min-width: 88px; }
   .maplibregl-ctrl-group button { width: 40px !important; height: 40px !important; }
-  table.kv a, .mn-list a, footer.bottom a, .ov-lede a, .mp-foot a, .ranked a { display: inline-block; padding: 8px 0; margin: -8px 0; }
+  table.kv a, .mn-list a, footer.bottom a, .ov-lede a, .epoch-countdown, .mp-foot a, .ranked a { display: inline-block; padding: 8px 0; margin: -8px 0; }
   body button.link, .ov-details summary { padding: 10px 0; margin: -10px 0; }
   .ov-details summary { display: block; margin: 0; }
   table.data td a { display: inline-block; padding: 8px 0; margin: -8px 0; }
@@ -582,6 +582,7 @@ main.overview { padding-top: 26px; }
 .watch-link { text-align: center; }
 .watch-count { display: inline-block; min-width: 2.5em; margin-left: 6px; padding: 1px 4px; font-size: 12px; font-weight: 600; border-radius: 12px; background: color-mix(in srgb, var(--brand) 12%, transparent); color: var(--brand); font-variant-numeric: tabular-nums; }
 #watch-note { margin-left: auto; }
+.epoch-countdown { white-space: nowrap; }
 .watch {
   position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   border: 0; border-radius: 6px; padding: 0; cursor: pointer;
@@ -636,6 +637,8 @@ main.overview { padding-top: 26px; }
   .watch-bar .btn { flex: 1 0 auto; padding-inline: 8px; }
   .watch-bar .seg { flex-grow: 1; }
   #watch-note { margin: 0; }
+  .epoch-countdown { display: block; width: fit-content; }
+  .epoch-sep { display: none; }
   .filters.watch-sort:not([hidden]) { display: flex; }
   .mn-cards li { position: relative; }
   .mn-cards .watch { position: absolute; right: 8px; top: 6px; width: 40px; height: 40px; }
